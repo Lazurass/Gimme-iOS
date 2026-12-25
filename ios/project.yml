@@ -1,4 +1,4 @@
-# Gimme — iOS background downloader (XcodeGen spec; CI generates the project, build retrigger 3)
+# Gimme — iOS background downloader (XcodeGen spec; CI generates the project, build retrigger 4)
 name: Gimme
 options:
   bundleIdPrefix: com.lazurass
