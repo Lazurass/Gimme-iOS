@@ -86,12 +86,86 @@ Five icon-only tabs: Browser, Downloads, Library, Torrent, Settings.
   cellular downloads, max simultaneous downloads (1–5, extras queue),
   notifications on/off, download folder picker, background keep-alive
   (below), clear cookies/cache/history, storage, version.
-- **Download Engine setting** — simultaneous connections per file:
-  Auto / 1 / 2 / 4 / 8 / 16 (shown as the threads badge on the Total Speed
-  card). Honest footnote: today this sets `httpMaximumConnectionsPerHost`
-  and applies after restarting Gimme; true segmented range downloading
-  ("Smart Turbo" piece splitting) is a later engine stage, not in this
-  build.
+- **Segmented speed boost (Download Engine)** — simultaneous connections
+  per file: Auto (= 8) / 1 / 2 / 4 / 8 / 16, shown as the threads badge
+  and an "N×" chip on segmented rows. Files over 8 MB are probed with a
+  one-byte Range request; when the server supports ranges the file splits
+  into parallel segment downloads writing into a preallocated partial
+  file, with per-segment state persisted so pause/resume and app relaunch
+  resume where they left off. 429/503 responses honour `Retry-After` with
+  backoff (max 3 retries per segment). Small files, unknown sizes, and
+  servers without range support fall back to the background
+  single-connection session. Honest background note: segmented downloads
+  run in-process (background-task grace period, and the keep-alive toggle
+  helps); if iOS kills Gimme they pause and auto-resume on next launch,
+  unlike single-connection background downloads which survive being killed.
+- **Live Activity** — aggregate download progress on the Lock Screen and
+  Dynamic Island (filename or "N downloads", percent, speed, bytes),
+  updated about every 2 seconds, ending when downloads finish/pause.
+  Requires Live Activities enabled for Gimme; your sideload signer must
+  sign the embedded `GimmeWidgets` extension (SideStore/AltStore do).
+- **Archive extraction** — long-press a completed file → **Extract**.
+  Supported: **ZIP / IPA** (stored + deflate, ZIP64), **TAR** (ustar, GNU
+  long names, pax paths), **GZ** and **TAR.GZ / TGZ**, **ISO** (ISO9660
+  with Joliet long names preferred, Rock Ridge names when present,
+  multi-extent files; UDF-only ISOs are not supported), and **RAR**
+  (RAR4/RAR5 via UnrarKit, which wraps the official UnRAR engine under
+  its license — see below). **7z and Zstandard (.zst) are not supported**
+  and say so. Extraction goes to a new folder next to the archive with
+  progress + cancel; entry paths are checked against zip-slip traversal
+  in every format, symlinks are never created, and password-protected
+  archives fail with an honest error (no password prompt yet).
+- **Scheduler** — Settings → Scheduler: only download inside a time
+  window (default 00:00–07:00). Outside it, new downloads wait as
+  **Scheduled** (chip shows the window); **Start Now** overrides per
+  download. A 30-second timer plus app-active checks start queued
+  downloads when the window opens. Honest limit: iOS can't wake Gimme at
+  an exact time if it's been killed — scheduled downloads start when the
+  window opens while the app is alive, or on next launch.
+- **Duplicate detector** — adding a link that's already downloaded or
+  downloading prompts **Download Anyway / Cancel** (paste bar, browser,
+  clipboard). Other paths mark the record with a **Duplicate** chip.
+  Matches by URL, filename+size, or SHA-256 once computed.
+- **Verify checksum** — long-press a completed file → SHA-256 + MD5
+  (streamed, with progress), copy buttons, and a paste-expected field
+  with match/mismatch. The SHA-256 is stored on the record and feeds the
+  duplicate detector.
+- **Clipboard watcher** (Settings, on by default) — when you open Gimme
+  with a fresh http(s) link or magnet link copied, it offers
+  **Download / Open in Browser / Dismiss**, once per link. Checked only
+  when the app becomes active (iOS forbids background pasteboard
+  polling); iOS may show its paste banner.
+- **PDF tools** — long-press a PDF → page count/size + thumbnail strip,
+  split into per-page PDFs, extract a page range (e.g. `1-3,5`), rotate
+  all pages 90°, re-save a copy (PDFKit has no real compression, so it's
+  labelled re-save, not compress), extract text to `.txt`, and merge
+  with other PDFs from the download folder. Outputs land in the current
+  download folder.
+- **Extract audio** — long-press a video → **Extract Audio (.m4a)**
+  saves an `.m4a` next to your downloads with progress. iOS has no
+  native MP3 encoder, so m4a is the honest format. Videos with no audio
+  track say so.
+- **Wi-Fi Transfer** — Library or Settings → starts a local HTTP server
+  on port 8080 and shows `http://<phone-ip>:8080` plus a QR code. Any
+  device on the same Wi-Fi can download files from your download folder
+  or upload files into it. **No password** — anyone on the network can
+  use it while the screen is open; it stops when you close the sheet or
+  background the app. Only files inside the download folder are served
+  (path traversal is blocked).
+- **File locker** — long-press a Library file → **Lock File** moves it
+  into app-private storage (not visible in the Files app). The Library's
+  **Locked** section requires Face ID / passcode to view, open, unlock
+  (moves back), or delete. Honest note: this is hiding plus an auth
+  gate, **not encryption** — anyone with full device/backup access could
+  still read the files.
+- **Clean filenames** (Settings, on by default) — on completion,
+  `Movie.Name.2024.1080p.WEB-DL.x264.mkv` becomes `Movie Name (2024).mkv`:
+  dots/underscores become spaces, release tags (1080p/720p/2160p/WEB-DL/
+  BluRay/x264/x265/HEVC/AAC…) are stripped, the year moves into
+  parentheses, and episode tags like `S01E02` stay intact. Also available
+  manually via long-press → **Clean Name**. Missing extensions are
+  restored from the response Content-Type or URL (no more extensionless
+  random-token filenames).
 - **Background keep-alive (optional, off by default)** — uses location
   updates (`UIBackgroundModes: location`, Always authorization, ~100 m
   accuracy) to keep the Gimme process awake in the background so the queue
@@ -107,7 +181,7 @@ Five icon-only tabs: Browser, Downloads, Library, Torrent, Settings.
    ("Gimme BETA (build N)").
 2. Install it with **SideStore** or **AltStore** using your own Apple ID
    (the IPA is unsigned; your sideload tool re-signs it, including the share
-   extension).
+   and Live Activity widget extensions).
 3. First download will ask for notification permission — allow it if you want
    "download complete" alerts.
 
@@ -152,3 +226,13 @@ No Mac needed: GitHub Actions (macOS runner) generates the Xcode project with
 XcodeGen from `ios/project.yml`, builds unsigned, packages
 `Gimme-unsigned.ipa`, and publishes it as a prerelease. Push to `ios/**` or
 run the workflow manually.
+
+## Third-party
+
+- **UnrarKit** (https://github.com/abbeycode/UnrarKit, branch `v2.11`,
+  via Swift Package Manager) wraps the **UnRAR** source by Alexander
+  Roshal under the UnRAR license: free to use for extracting RAR
+  archives; the UnRAR source may not be used to recreate the RAR
+  compression algorithm. Everything else (ZIP/TAR/GZ/ISO extraction,
+  segmented engine, Wi-Fi server) is Gimme's own code on Apple
+  frameworks.

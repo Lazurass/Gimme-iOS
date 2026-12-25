@@ -4,6 +4,10 @@ options:
   bundleIdPrefix: com.lazurass
   deploymentTarget:
     iOS: "17.0"
+packages:
+  UnrarKit:
+    url: https://github.com/abbeycode/UnrarKit
+    branch: v2.11
 schemes:
   Gimme:
     build:
@@ -19,6 +23,7 @@ targets:
     platform: iOS
     sources:
       - Gimme
+      - Shared
     preBuildScripts:
       - name: Decode app icon
         script: |
@@ -27,6 +32,10 @@ targets:
     dependencies:
       - target: GimmeShare
         embed: true
+      - target: GimmeWidgets
+        embed: true
+      - package: UnrarKit
+        product: UnrarKit
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.lazurass.gimme
@@ -55,6 +64,9 @@ targets:
         NSLocationWhenInUseUsageDescription: "Gimme uses location updates only to stay awake in the background so downloads keep running. Your location is never stored or sent anywhere."
         NSLocationAlwaysAndWhenInUseUsageDescription: "Gimme uses location updates only to stay awake in the background so downloads keep running. Your location is never stored or sent anywhere."
         ITSAppUsesNonExemptEncryption: false
+        NSSupportsLiveActivities: true
+        NSLocalNetworkUsageDescription: "Gimme uses your local network for Wi-Fi Transfer, so devices on the same Wi-Fi can download and upload files."
+        NSFaceIDUsageDescription: "Gimme uses Face ID to unlock files you locked in the Library."
         CFBundleURLTypes:
           - CFBundleURLName: com.lazurass.gimme
             CFBundleURLSchemes:
@@ -85,3 +97,25 @@ targets:
             NSExtensionActivationRule:
               NSExtensionActivationSupportsWebURLWithMaxCount: 1
               NSExtensionActivationSupportsText: true
+  GimmeWidgets:
+    type: app-extension
+    platform: iOS
+    sources:
+      - GimmeWidgets
+      - Shared
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.lazurass.gimme.widgets
+        MARKETING_VERSION: "0.1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        CODE_SIGNING_ALLOWED: "NO"
+        SKIP_INSTALL: "YES"
+        APPLICATION_EXTENSION_API_ONLY: "YES"
+    info:
+      path: GimmeWidgets/Info.plist
+      properties:
+        CFBundleDisplayName: Gimme
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension

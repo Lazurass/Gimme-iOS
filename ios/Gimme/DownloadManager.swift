@@ -1,5 +1,6 @@
 import Foundation
 import UIKit
+import UniformTypeIdentifiers
 import UserNotifications
 
 /// Owns the background URLSession and the persisted download queue.
@@ -44,6 +45,12 @@ final class DownloadManager: NSObject, ObservableObject {
     /// id -> final filename, set when didFinish moved the file, consumed by didComplete.
     private var finishedFiles: [UUID: String] = [:]
     private var speedSamples: [UUID: (date: Date, bytes: Int64)] = [:]
+    private var segmentedEngines: [UUID: SegmentedDownload] = [:]
+    private var probes: [UUID: SegmentedProbe] = [:]
+    /// Records the user manually started outside the schedule window.
+    private var scheduleOverrideIDs: Set<UUID> = []
+    private var scheduleTimer: Timer?
+    private var segmentedBackgroundTask: UIBackgroundTaskIdentifier = .invalid
     private var lastProgressSave = Date.distantPast
     private let fileMoveLock = NSLock()
 
@@ -57,6 +64,11 @@ final class DownloadManager: NSObject, ObservableObject {
     static var downloadsURL: URL { documentsURL.appendingPathComponent("Downloads", isDirectory: true) }
     private static var resumeDataURL: URL { documentsURL.appendingPathComponent("ResumeData", isDirectory: true) }
     private static var recordsURL: URL { documentsURL.appendingPathComponent("downloads.json") }
+    private static var segmentedURL: URL { documentsURL.appendingPathComponent("Segmented", isDirectory: true) }
+
+    private func partialFileURL(for id: UUID) -> URL {
+        Self.segmentedURL.appendingPathComponent(id.uuidString + ".part")
+    }
 
     func fileURL(for record: DownloadRecord) -> URL? {
         if let path = record.localPath, !path.isEmpty {
@@ -98,6 +110,7 @@ final class DownloadManager: NSObject, ObservableObject {
 
         try? FileManager.default.createDirectory(at: Self.downloadsURL, withIntermediateDirectories: true)
         try? FileManager.default.createDirectory(at: Self.resumeDataURL, withIntermediateDirectories: true)
+        try? FileManager.default.createDirectory(at: Self.segmentedURL, withIntermediateDirectories: true)
         records = Self.loadRecords()
         if defaults.object(forKey: "totalDownloadedBytes") == nil {
             totalDownloadedBytes = records
@@ -120,6 +133,17 @@ final class DownloadManager: NSObject, ObservableObject {
 
         reconcileWithSession()
         updateBadge()
+        // Scheduler: check every 30s and whenever the app becomes active,
+        // so queued downloads start when the window opens.
+        scheduleTimer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
+            self?.startNextIfNeeded()
+        }
+        NotificationCenter.default.addObserver(
+            forName: UIApplication.didBecomeActiveNotification,
+            object: nil, queue: .main) { [weak self] _ in
+            self?.startNextIfNeeded()
+            self?.refreshLiveActivity()
+        }
     }
 
     private static func loadRecords() -> [DownloadRecord] {
@@ -165,6 +189,20 @@ final class DownloadManager: NSObject, ObservableObject {
                 }
                 for record in self.records {
                     switch record.state {
+                    case .downloading where record.segmentState != nil
+                        && !liveIDs.contains(record.id):
+                        // Segmented downloads live in-process; if we were
+                        // killed, persisted segment offsets resume them.
+                        if FileManager.default.fileExists(
+                            atPath: self.partialFileURL(for: record.id).path) {
+                            self.update(record.id) { $0.state = .queued }
+                        } else {
+                            self.update(record.id) {
+                                $0.state = .failed
+                                $0.segmentState = nil
+                                $0.errorMessage = "Interrupted. Tap retry to download again."
+                            }
+                        }
                     case .downloading where !liveIDs.contains(record.id):
                         // No live task. If the file is already here it finished
                         // while we were away; otherwise it was interrupted.
@@ -201,14 +239,27 @@ final class DownloadManager: NSObject, ObservableObject {
     // MARK: - Public actions (call on main)
 
     @discardableResult
-    func addDownload(url: URL, headers: [String: String] = [:], suggestedName: String? = nil) -> Bool {
+    /// Existing record this URL/filename would duplicate, if any.
+    func findDuplicate(url: URL, suggestedName: String? = nil) -> DownloadRecord? {
+        if let same = records.first(where: { $0.urlString == url.absoluteString }) {
+            return same
+        }
+        let name = suggestedName ?? Self.filename(from: url)
+        return records.first {
+            $0.state == .completed && $0.filename == name && $0.totalBytes > 0
+        }
+    }
+
+    func addDownload(url: URL, headers: [String: String] = [:],
+                     suggestedName: String? = nil, allowDuplicate: Bool = false) -> Bool {
         guard let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" else {
             return false
         }
         requestNotificationPermissionIfNeeded()
         let name = suggestedName.flatMap { $0.isEmpty ? nil : $0 }
             ?? Self.filename(from: url)
-        let record = DownloadRecord(
+        let duplicate = allowDuplicate ? nil : findDuplicate(url: url, suggestedName: suggestedName)
+        var record = DownloadRecord(
             id: UUID(),
             urlString: url.absoluteString,
             filename: name,
@@ -222,6 +273,7 @@ final class DownloadManager: NSObject, ObservableObject {
             localPath: nil,
             headers: headers
         )
+        record.duplicateOf = duplicate?.id
         records.insert(record, at: 0)
         save()
         UINotificationFeedbackGenerator().notificationOccurred(.success)
@@ -231,8 +283,29 @@ final class DownloadManager: NSObject, ObservableObject {
     }
 
     func pause(_ record: DownloadRecord) {
+        if let probe = probes.removeValue(forKey: record.id) {
+            probe.cancel()
+            update(record.id) { $0.state = .paused }
+            save()
+            startNextIfNeeded()
+            updateBadge()
+            refreshLiveActivity()
+            return
+        }
+        if let engine = segmentedEngines.removeValue(forKey: record.id) {
+            speeds[record.id] = nil
+            speedSamples[record.id] = nil
+            engine.stop() // reports final segment state via onProgress
+            update(record.id) { $0.state = .paused }
+            save()
+            startNextIfNeeded()
+            updateBadge()
+            refreshLiveActivity()
+            updateSegmentedBackgroundTask()
+            return
+        }
         guard record.state == .downloading, let task = tasks[record.id] else {
-            if record.state == .queued {
+            if record.state == .queued || record.state == .scheduled {
                 update(record.id) { $0.state = .paused }
                 save()
                 updateBadge()
@@ -277,7 +350,41 @@ final class DownloadManager: NSObject, ObservableObject {
         resume(record)
     }
 
+    /// Manual override: start a scheduled download right now.
+    func startNow(_ record: DownloadRecord) {
+        scheduleOverrideIDs.insert(record.id)
+        if record.state == .scheduled || record.state == .paused {
+            update(record.id) {
+                $0.state = .queued
+                $0.errorMessage = nil
+            }
+            save()
+        }
+        startNextIfNeeded()
+        updateBadge()
+    }
+
+    func scheduleSettingsChanged() {
+        startNextIfNeeded()
+    }
+
+    /// Store a computed SHA-256 (feeds the duplicate detector).
+    func setSHA256(_ hash: String, for id: UUID) {
+        let otherID = records.first(where: { $0.id != id && $0.sha256 == hash })?.id
+        update(id) { record in
+            record.sha256 = hash
+            if record.duplicateOf == nil, let otherID {
+                record.duplicateOf = otherID
+            }
+        }
+        save()
+    }
+
     func delete(_ record: DownloadRecord) {
+        probes.removeValue(forKey: record.id)?.cancel()
+        segmentedEngines.removeValue(forKey: record.id)?.stop(reportProgress: false)
+        try? FileManager.default.removeItem(at: partialFileURL(for: record.id))
+        scheduleOverrideIDs.remove(record.id)
         if let task = tasks[record.id] {
             cancellingIDs.insert(record.id)
             task.cancel()
@@ -295,6 +402,8 @@ final class DownloadManager: NSObject, ObservableObject {
         save()
         startNextIfNeeded()
         updateBadge()
+        refreshLiveActivity()
+        updateSegmentedBackgroundTask()
     }
 
     func clearCompleted() {
@@ -472,14 +581,160 @@ final class DownloadManager: NSObject, ObservableObject {
         }
     }
 
+    // MARK: - File locker
+    //
+    // Locked files move to Application Support/Locked (not exposed in the
+    // Files app, unlike Documents) behind a Face ID / passcode gate in the
+    // Library. This is hiding + auth, not encryption.
+
+    static var lockedURL: URL {
+        let support = FileManager.default.urls(for: .applicationSupportDirectory,
+                                               in: .userDomainMask)[0]
+        return support.appendingPathComponent("Locked", isDirectory: true)
+    }
+
+    func lockedFiles() -> [FolderFile] {
+        try? FileManager.default.createDirectory(at: Self.lockedURL,
+                                                 withIntermediateDirectories: true)
+        let keys: [URLResourceKey] = [.fileSizeKey, .contentModificationDateKey, .isDirectoryKey]
+        guard let items = try? FileManager.default.contentsOfDirectory(
+            at: Self.lockedURL, includingPropertiesForKeys: keys,
+            options: [.skipsHiddenFiles]) else { return [] }
+        return items.compactMap { url in
+            let values = try? url.resourceValues(forKeys: Set(keys))
+            if values?.isDirectory == true { return nil }
+            return FolderFile(url: url,
+                              size: Int64(values?.fileSize ?? 0),
+                              modifiedAt: values?.contentModificationDate ?? .distantPast)
+        }.sorted { $0.url.lastPathComponent < $1.url.lastPathComponent }
+    }
+
+    @discardableResult
+    func lockRecord(_ record: DownloadRecord) -> Bool {
+        guard let source = fileURL(for: record) else { return false }
+        try? FileManager.default.createDirectory(at: Self.lockedURL,
+                                                 withIntermediateDirectories: true)
+        let destName = Self.dedupedFilename(source.lastPathComponent, in: Self.lockedURL)
+        let dest = Self.lockedURL.appendingPathComponent(destName)
+        let moved = withSecurityAccess { () -> Bool in
+            do { try FileManager.default.moveItem(at: source, to: dest); return true }
+            catch { return false }
+        }
+        guard moved else { return false }
+        update(record.id) {
+            $0.isLocked = true
+            $0.filename = destName
+            $0.localFilename = destName
+            $0.localPath = dest.path
+        }
+        save()
+        return true
+    }
+
+    @discardableResult
+    func unlockRecord(_ record: DownloadRecord) -> Bool {
+        guard let source = fileURL(for: record) else { return false }
+        let folder = currentDownloadFolderURL()
+        var dest = folder.appendingPathComponent(source.lastPathComponent)
+        let moved = withSecurityAccess { () -> Bool in
+            let name = Self.dedupedFilename(source.lastPathComponent, in: folder)
+            dest = folder.appendingPathComponent(name)
+            do { try FileManager.default.moveItem(at: source, to: dest); return true }
+            catch { return false }
+        }
+        guard moved else { return false }
+        update(record.id) {
+            $0.isLocked = false
+            $0.filename = dest.lastPathComponent
+            $0.localFilename = dest.lastPathComponent
+            $0.localPath = dest.path
+        }
+        save()
+        return true
+    }
+
+    @discardableResult
+    func lockOrphanFile(at url: URL) -> Bool {
+        try? FileManager.default.createDirectory(at: Self.lockedURL,
+                                                 withIntermediateDirectories: true)
+        let destName = Self.dedupedFilename(url.lastPathComponent, in: Self.lockedURL)
+        let dest = Self.lockedURL.appendingPathComponent(destName)
+        return withSecurityAccess {
+            do { try FileManager.default.moveItem(at: url, to: dest); return true }
+            catch { return false }
+        }
+    }
+
+    @discardableResult
+    func unlockOrphanFile(at url: URL) -> Bool {
+        let folder = currentDownloadFolderURL()
+        return withSecurityAccess {
+            let name = Self.dedupedFilename(url.lastPathComponent, in: folder)
+            do {
+                try FileManager.default.moveItem(
+                    at: url, to: folder.appendingPathComponent(name))
+                return true
+            } catch { return false }
+        }
+    }
+
     func freeSpace() -> Int64 {
         let attrs = try? FileManager.default.attributesOfFileSystem(forPath: Self.documentsURL.path)
         return (attrs?[.systemFreeSize] as? NSNumber)?.int64Value ?? 0
     }
 
+    // MARK: - Scheduler
+
+    var scheduleEnabled: Bool {
+        UserDefaults.standard.bool(forKey: "gimmeScheduleEnabled")
+    }
+    /// Minutes since midnight; defaults 00:00-07:00.
+    var scheduleStartMinutes: Int {
+        UserDefaults.standard.object(forKey: "gimmeScheduleStart") as? Int ?? 0
+    }
+    var scheduleEndMinutes: Int {
+        UserDefaults.standard.object(forKey: "gimmeScheduleEnd") as? Int ?? 7 * 60
+    }
+
+    func isWithinScheduleWindow(now: Date = Date()) -> Bool {
+        guard scheduleEnabled else { return true }
+        let components = Calendar.current.dateComponents([.hour, .minute], from: now)
+        let minutes = (components.hour ?? 0) * 60 + (components.minute ?? 0)
+        let start = scheduleStartMinutes
+        let end = scheduleEndMinutes
+        if start == end { return true }
+        if start < end { return minutes >= start && minutes < end }
+        return minutes >= start || minutes < end // overnight window
+    }
+
+    var scheduleWindowText: String {
+        func format(_ minutes: Int) -> String {
+            String(format: "%02d:%02d", minutes / 60, minutes % 60)
+        }
+        return "\(format(scheduleStartMinutes))–\(format(scheduleEndMinutes))"
+    }
+
     // MARK: - Queue engine (main queue only)
 
     private func startNextIfNeeded() {
+        // Scheduler gate: outside the window, queued downloads park as
+        // .scheduled (unless manually overridden with Start Now).
+        if scheduleEnabled, !isWithinScheduleWindow() {
+            var changed = false
+            for record in records where record.state == .queued
+                && !scheduleOverrideIDs.contains(record.id) {
+                update(record.id) { $0.state = .scheduled }
+                changed = true
+            }
+            if changed { save(); updateBadge() }
+        } else {
+            var changed = false
+            for record in records where record.state == .scheduled {
+                update(record.id) { $0.state = .queued }
+                changed = true
+            }
+            if changed { save() }
+        }
         let running = records.filter { $0.state == .downloading }.count
         var slots = maxSimultaneous - running
         guard slots > 0 else { return }
@@ -492,6 +747,12 @@ final class DownloadManager: NSObject, ObservableObject {
                 slots -= 1
             }
         }
+    }
+
+    /// Connections-per-file setting; Auto (0) means 8 for segmented.
+    private var segmentedConnectionsSetting: Int {
+        let stored = UserDefaults.standard.object(forKey: "gimmeThreads") as? Int ?? 4
+        return stored == 0 ? 8 : min(16, max(1, stored))
     }
 
     private func startTask(for record: DownloadRecord) -> Bool {
@@ -507,6 +768,270 @@ final class DownloadManager: NSObject, ObservableObject {
                 return false
             }
         }
+        // Resume an existing segmented download directly.
+        if let state = record.segmentState {
+            return beginSegmented(record: record, state: state)
+        }
+        // Segmented path: connections > 1 and not known-small. A one-byte
+        // range probe decides; anything unsuitable falls back to the
+        // background single-connection session.
+        let connections = segmentedConnectionsSetting
+        let knownSmall = record.totalBytes > 0 && record.totalBytes <= 8 * 1024 * 1024
+        let hasResumeData = FileManager.default.fileExists(
+            atPath: resumeDataFile(for: record.id).path)
+        if connections > 1, !knownSmall, !hasResumeData, record.url != nil {
+            update(record.id) {
+                $0.state = .downloading
+                $0.errorMessage = nil
+            }
+            save()
+            refreshLiveActivity()
+            let probe = SegmentedProbe()
+            probes[record.id] = probe
+            probe.start(record: record, allowCellular: allowCellular) { [weak self] outcome in
+                guard let self else { return }
+                self.probes[record.id] = nil
+                guard let current = self.records.first(where: { $0.id == record.id }),
+                      current.state == .downloading else { return }
+                switch outcome {
+                case .segmented(let total, let responseFilename, let mimeType)
+                    where total > 8 * 1024 * 1024:
+                    if total - current.bytesDownloaded > self.freeSpace() {
+                        self.update(record.id) {
+                            $0.state = .failed
+                            $0.errorMessage = "Not enough storage for this download."
+                        }
+                        self.save()
+                        self.startNextIfNeeded()
+                        self.updateBadge()
+                        self.refreshLiveActivity()
+                        return
+                    }
+                    let state = SegmentedDownload.makeState(
+                        totalBytes: total, connections: connections,
+                        responseFilename: responseFilename, mimeType: mimeType)
+                    self.update(record.id) {
+                        $0.totalBytes = total
+                        $0.segmentState = state
+                        $0.mimeType = mimeType
+                    }
+                    self.save()
+                    if let refreshed = self.records.first(where: { $0.id == record.id }) {
+                        _ = self.beginSegmented(record: refreshed, state: state)
+                    }
+                default:
+                    _ = self.startBackgroundTask(for: current)
+                }
+            }
+            return true
+        }
+        return startBackgroundTask(for: record)
+    }
+
+    private func beginSegmented(record: DownloadRecord, state: SegmentedState) -> Bool {
+        update(record.id) {
+            $0.state = .downloading
+            $0.errorMessage = nil
+            $0.totalBytes = state.totalBytes
+            $0.bytesDownloaded = state.bytesDownloaded
+            $0.segmentState = state
+        }
+        save()
+        let engine = SegmentedDownload(
+            record: record, state: state,
+            partialURL: partialFileURL(for: record.id),
+            allowCellular: allowCellular,
+            onProgress: { [weak self] newState in
+                self?.segmentedProgress(id: record.id, state: newState)
+            },
+            onComplete: { [weak self] in
+                self?.segmentedCompleted(id: record.id)
+            },
+            onFail: { [weak self] message in
+                self?.segmentedFailed(id: record.id, message: message)
+            })
+        segmentedEngines[record.id] = engine
+        engine.start()
+        updateSegmentedBackgroundTask()
+        refreshLiveActivity()
+        return true
+    }
+
+    private func segmentedProgress(id: UUID, state: SegmentedState) {
+        guard records.contains(where: { $0.id == id }) else { return }
+        let now = Date()
+        let bytes = state.bytesDownloaded
+        if let sample = speedSamples[id] {
+            let elapsed = now.timeIntervalSince(sample.date)
+            if elapsed >= 0.5 {
+                let delta = bytes - sample.bytes
+                if delta >= 0 { speeds[id] = Double(delta) / elapsed }
+                speedSamples[id] = (now, bytes)
+            }
+        } else {
+            speedSamples[id] = (now, bytes)
+        }
+        update(id) { record in
+            record.segmentState = state
+            record.bytesDownloaded = bytes
+            record.totalBytes = state.totalBytes
+            if let mime = state.mimeType { record.mimeType = mime }
+        }
+        if now.timeIntervalSince(lastProgressSave) > 2 {
+            lastProgressSave = now
+            save()
+        }
+        refreshLiveActivity()
+    }
+
+    private func segmentedCompleted(id: UUID) {
+        segmentedEngines[id] = nil
+        speeds[id] = nil
+        speedSamples[id] = nil
+        guard let record = records.first(where: { $0.id == id }) else { return }
+        let partial = partialFileURL(for: id)
+        let state = record.segmentState
+        let size = ArchiveExtractor.fileSize(partial)
+        guard let state, size == state.totalBytes else {
+            update(id) {
+                $0.state = .failed
+                $0.errorMessage = "Downloaded file size mismatch. Tap retry to resume."
+            }
+            save()
+            startNextIfNeeded()
+            updateBadge()
+            refreshLiveActivity()
+            updateSegmentedBackgroundTask()
+            return
+        }
+        // Final filename: Content-Disposition from the probe wins, then the
+        // record name; restore a missing extension from MIME/URL.
+        var wanted = state.responseFilename.map { Self.sanitizeFilename($0) }
+            .flatMap { $0.isEmpty ? nil : $0 } ?? record.filename
+        wanted = Self.ensuringExtension(wanted, mimeType: state.mimeType ?? record.mimeType,
+                                        url: record.url)
+        if Self.cleanFilenamesEnabled {
+            wanted = Self.cleanFilename(wanted)
+        }
+        fileMoveLock.lock()
+        var finalName = wanted
+        var destination = Self.downloadsURL.appendingPathComponent(wanted)
+        var moved = false
+        func attemptMove(into folder: URL) -> Bool {
+            let name = Self.dedupedFilename(wanted, in: folder)
+            let dest = folder.appendingPathComponent(name)
+            do {
+                try FileManager.default.moveItem(at: partial, to: dest)
+            } catch {
+                guard (try? FileManager.default.copyItem(at: partial, to: dest)) != nil
+                else { return false }
+                try? FileManager.default.removeItem(at: partial)
+            }
+            finalName = name
+            destination = dest
+            return true
+        }
+        if let customFolder = resolvedCustomFolderURL() {
+            let started = customFolder.startAccessingSecurityScopedResource()
+            moved = attemptMove(into: customFolder)
+            if started { customFolder.stopAccessingSecurityScopedResource() }
+        }
+        if !moved { moved = attemptMove(into: Self.downloadsURL) }
+        fileMoveLock.unlock()
+
+        if moved {
+            totalDownloadedBytes += state.totalBytes
+            UserDefaults.standard.set(Int(totalDownloadedBytes),
+                                      forKey: "totalDownloadedBytes")
+            update(id) {
+                $0.state = .completed
+                $0.completedAt = Date()
+                $0.errorMessage = nil
+                $0.filename = finalName
+                $0.localFilename = finalName
+                $0.localPath = destination.path
+                $0.bytesDownloaded = state.totalBytes
+                $0.totalBytes = state.totalBytes
+                $0.segmentState = nil
+            }
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
+            notify(title: "Download complete", body: finalName, id: id)
+        } else {
+            update(id) {
+                $0.state = .failed
+                $0.errorMessage = "Downloaded, but the file could not be saved."
+            }
+        }
+        save()
+        startNextIfNeeded()
+        updateBadge()
+        refreshLiveActivity()
+        updateSegmentedBackgroundTask()
+    }
+
+    private func segmentedFailed(id: UUID, message: String) {
+        segmentedEngines[id] = nil
+        speeds[id] = nil
+        speedSamples[id] = nil
+        guard let record = records.first(where: { $0.id == id }),
+              record.state == .downloading else { return }
+        update(id) {
+            $0.state = .failed
+            $0.errorMessage = message
+        }
+        notify(title: "Download failed", body: record.filename, id: id)
+        save()
+        startNextIfNeeded()
+        updateBadge()
+        refreshLiveActivity()
+        updateSegmentedBackgroundTask()
+    }
+
+    /// Segmented downloads run in-process; hold a background-task grace
+    /// period while any are active (keep-alive toggle extends this).
+    private func updateSegmentedBackgroundTask() {
+        if segmentedEngines.isEmpty {
+            if segmentedBackgroundTask != .invalid {
+                UIApplication.shared.endBackgroundTask(segmentedBackgroundTask)
+                segmentedBackgroundTask = .invalid
+            }
+        } else if segmentedBackgroundTask == .invalid {
+            segmentedBackgroundTask = UIApplication.shared.beginBackgroundTask(
+                withName: "GimmeSegmentedDownloads") { [weak self] in
+                guard let self, self.segmentedBackgroundTask != .invalid else { return }
+                UIApplication.shared.endBackgroundTask(self.segmentedBackgroundTask)
+                self.segmentedBackgroundTask = .invalid
+            }
+        }
+    }
+
+    // MARK: - Live Activity
+
+    func refreshLiveActivity() {
+        let active = records.filter { $0.state == .downloading }
+        guard !active.isEmpty else {
+            LiveActivityManager.shared.refresh(title: nil, state: nil)
+            return
+        }
+        let title = active.count == 1 ? active[0].filename : "\(active.count) downloads"
+        let knownTotal = active.reduce(Int64(0)) { $0 + max(0, $1.totalBytes) }
+        let downloaded = active.reduce(Int64(0)) { $0 + $1.bytesDownloaded }
+        let progress = knownTotal > 0
+            ? min(1, Double(downloaded) / Double(knownTotal)) : -1
+        let totalSpeed = active.reduce(0.0) { $0 + (speeds[$1.id] ?? 0) }
+        let detail = knownTotal > 0
+            ? "\(Format.bytes(downloaded)) of \(Format.bytes(knownTotal))"
+            : "\(Format.bytes(downloaded)) downloaded"
+        LiveActivityManager.shared.refresh(
+            title: title,
+            state: GimmeActivityAttributes.ContentState(
+                progress: progress,
+                speedText: Format.speed(totalSpeed),
+                detailText: detail,
+                stateText: "Downloading"))
+    }
+
+    private func startBackgroundTask(for record: DownloadRecord) -> Bool {
         let task: URLSessionDownloadTask
         if let resumeData = try? Data(contentsOf: resumeDataFile(for: record.id)),
            !resumeData.isEmpty {
@@ -534,6 +1059,7 @@ final class DownloadManager: NSObject, ObservableObject {
         }
         save()
         task.resume()
+        refreshLiveActivity()
         return true
     }
 
@@ -578,6 +1104,92 @@ final class DownloadManager: NSObject, ObservableObject {
         return clean
     }
 
+    /// Restore a missing extension (the "zxlvekdxfupa" bug): prefer the
+    /// Content-Type's preferred extension, then the URL path extension.
+    static func ensuringExtension(_ filename: String, mimeType: String?,
+                                  url: URL?) -> String {
+        guard (filename as NSString).pathExtension.isEmpty else { return filename }
+        var ext: String?
+        if let mimeType {
+            let clean = mimeType.split(separator: ";").first
+                .map { $0.trimmingCharacters(in: .whitespaces).lowercased() } ?? ""
+            // Generic types tell us nothing; fall through to the URL.
+            if !clean.isEmpty, clean != "application/octet-stream",
+               clean != "binary/octet-stream" {
+                ext = UTType(mimeType: clean)?.preferredFilenameExtension
+            }
+        }
+        if ext == nil || ext!.isEmpty {
+            let urlExt = url?.pathExtension ?? ""
+            if !urlExt.isEmpty, urlExt.count <= 10 { ext = urlExt.lowercased() }
+        }
+        guard let ext, !ext.isEmpty else { return filename }
+        return filename + "." + ext
+    }
+
+
+    /// "Clean filenames" setting (default ON).
+    static var cleanFilenamesEnabled: Bool {
+        UserDefaults.standard.object(forKey: "gimmeCleanFilenames") as? Bool ?? true
+    }
+
+    /// Movie.Name.2024.1080p.WEB-DL.x264.mkv -> "Movie Name (2024).mkv"
+    /// Episode tags (S01E02) are kept intact; release tags are stripped.
+    static func cleanFilename(_ filename: String) -> String {
+        let ext = (filename as NSString).pathExtension
+        var base = ext.isEmpty ? filename
+            : (filename as NSString).deletingPathExtension
+        // Preserve an episode tag if present.
+        var episode: String?
+        if let range = base.range(of: "S[0-9]{1,2}E[0-9]{1,2}",
+                                  options: [.regularExpression, .caseInsensitive]) {
+            episode = String(base[range]).uppercased()
+            base.replaceSubrange(range, with: " \u{1}EPISODE\u{1} ")
+        }
+        base = base.replacingOccurrences(of: ".", with: " ")
+            .replacingOccurrences(of: "_", with: " ")
+            .replacingOccurrences(of: "-", with: " ")
+        let tags: Set<String> = [
+            "1080p", "720p", "2160p", "480p", "4k", "uhd", "web", "dl", "webdl",
+            "webrip", "bluray", "blu", "ray", "bdrip", "brrip", "dvdrip",
+            "hdtv", "x264", "x265", "h264", "h265", "hevc", "avc", "aac",
+            "ac3", "dts", "mp3", "flac", "hdr", "hdr10", "dv", "remux",
+            "proper", "repack", "extended", "uncut", "amzn", "nf", "dsnp",
+            "hmax", "atvp", "yify", "yts", "rarbg", "galaxyrg", "10bit",
+            "8bit", "multi", "subs", "subbed", "dubbed", "internal",
+        ]
+        var words = base.split(separator: " ").map(String.init)
+            .filter { !tags.contains($0.lowercased()) }
+        // Year -> "(YYYY)" at the end, dropping anything after it that
+        // looks like release junk (short tokens / numbers).
+        var year: String?
+        if let yearIndex = words.firstIndex(where: {
+            $0.count == 4 && Int($0).map { (1900...2099).contains($0) } == true
+        }) {
+            year = words[yearIndex]
+            words = Array(words[..<yearIndex])
+        }
+        var cleaned = words.joined(separator: " ")
+        if let episode {
+            cleaned = cleaned.replacingOccurrences(of: "\u{1}EPISODE\u{1}", with: episode)
+        }
+        cleaned = cleaned.split(separator: " ").joined(separator: " ")
+            .trimmingCharacters(in: .whitespaces)
+        if let year, !cleaned.isEmpty {
+            cleaned += " (\(year))"
+        }
+        if cleaned.isEmpty { return filename }
+        return ext.isEmpty ? cleaned : cleaned + "." + ext
+    }
+
+    /// Manual "Clean name" action for a completed record.
+    @discardableResult
+    func cleanName(_ record: DownloadRecord) -> Bool {
+        let cleaned = Self.cleanFilename(record.filename)
+        guard cleaned != record.filename else { return false }
+        return rename(record, to: cleaned)
+    }
+
     static func sanitizeFilename(_ raw: String) -> String {
         var name = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         let illegal = CharacterSet(charactersIn: "/\\:?%*|\"<>")
@@ -618,14 +1230,21 @@ final class DownloadManager: NSObject, ObservableObject {
            let disposition = http.value(forHTTPHeaderField: "Content-Disposition"),
            let name = filenameFromContentDisposition(disposition) {
             let clean = sanitizeFilename(name)
-            if !clean.isEmpty { return clean }
+            if !clean.isEmpty {
+                return ensuringExtension(clean, mimeType: response?.mimeType,
+                                         url: fallbackURL)
+            }
         }
         if let suggested = response?.suggestedFilename {
             let clean = sanitizeFilename(suggested)
-            if !clean.isEmpty && clean.lowercased() != "unknown" { return clean }
+            if !clean.isEmpty && clean.lowercased() != "unknown" {
+                return ensuringExtension(clean, mimeType: response?.mimeType,
+                                         url: fallbackURL)
+            }
         }
         if let fallbackURL {
-            return filename(from: fallbackURL)
+            return ensuringExtension(filename(from: fallbackURL),
+                                     mimeType: response?.mimeType, url: fallbackURL)
         }
         return "download-\(Int(Date().timeIntervalSince1970))"
     }
@@ -691,6 +1310,7 @@ extension DownloadManager: URLSessionDownloadDelegate {
                 self.lastProgressSave = now
                 self.save()
             }
+            self.refreshLiveActivity()
         }
     }
 
@@ -737,7 +1357,19 @@ extension DownloadManager: URLSessionDownloadDelegate {
         // there falls back to the default Downloads folder so the file is
         // never lost.
         let fallbackURL = downloadTask.originalRequest?.url ?? downloadTask.currentRequest?.url
-        let wantedName = Self.filename(from: downloadTask.response, fallbackURL: fallbackURL)
+        var wantedName = Self.filename(from: downloadTask.response, fallbackURL: fallbackURL)
+        // A browser-suggested name with an extension beats a random token.
+        if (wantedName as NSString).pathExtension.isEmpty,
+           let recordName = records.first(where: { $0.id == id })?.filename,
+           !(recordName as NSString).pathExtension.isEmpty {
+            wantedName = recordName
+        }
+        wantedName = Self.ensuringExtension(wantedName,
+                                            mimeType: downloadTask.response?.mimeType,
+                                            url: fallbackURL)
+        if Self.cleanFilenamesEnabled {
+            wantedName = Self.cleanFilename(wantedName)
+        }
         fileMoveLock.lock()
         var finalName = wantedName
         var destination = Self.downloadsURL.appendingPathComponent(wantedName)
@@ -781,6 +1413,9 @@ extension DownloadManager: URLSessionDownloadDelegate {
                     record.filename = finalName
                     record.localFilename = finalName
                     record.localPath = destination.path
+                    if let mime = downloadTask.response?.mimeType {
+                        record.mimeType = mime
+                    }
                     if size > 0 {
                         record.bytesDownloaded = size
                         if record.totalBytes <= 0 { record.totalBytes = size }
@@ -865,6 +1500,7 @@ extension DownloadManager: URLSessionDownloadDelegate {
             self.save()
             self.startNextIfNeeded()
             self.updateBadge()
+            self.refreshLiveActivity()
         }
     }
 

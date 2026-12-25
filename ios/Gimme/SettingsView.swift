@@ -12,6 +12,26 @@ struct SettingsView: View {
     @StateObject private var keepAlive = KeepAliveManager.shared
     @AppStorage("gimmeThreads") private var threads = 4
     @State private var showingFolderPicker = false
+    @State private var showingWifiTransfer = false
+    @AppStorage("gimmeScheduleEnabled") private var scheduleEnabled = false
+    @AppStorage("gimmeScheduleStart") private var scheduleStart = 0
+    @AppStorage("gimmeScheduleEnd") private var scheduleEnd = 7 * 60
+    @AppStorage("gimmeClipboardWatcher") private var clipboardWatcher = true
+    @AppStorage("gimmeCleanFilenames") private var cleanFilenames = true
+
+    private func timeBinding(_ minutes: Binding<Int>) -> Binding<Date> {
+        Binding(
+            get: {
+                Calendar.current.date(
+                    bySettingHour: minutes.wrappedValue / 60,
+                    minute: minutes.wrappedValue % 60, second: 0, of: Date()) ?? Date()
+            },
+            set: { date in
+                let parts = Calendar.current.dateComponents([.hour, .minute], from: date)
+                minutes.wrappedValue = (parts.hour ?? 0) * 60 + (parts.minute ?? 0)
+                manager.scheduleSettingsChanged()
+            })
+    }
     @State private var clearedMessage: String?
 
     private var versionText: String {
@@ -116,7 +136,7 @@ struct SettingsView: View {
                         Text("Smart Turbo: starts with up to 16, compares sustained speed and reduces connections without cancelling healthy tasks. Respects Retry-After.")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
-                        Text("Today this sets the max connections per host and applies after restarting Gimme. True segmented range downloading is a later engine stage.")
+                        Text("Segmented downloading is real: files over 8 MB split into parallel range connections (Auto = 8) when the server supports it, with pause/resume across relaunch. Small files and servers without range support use the background single-connection path. Segmented runs while Gimme is alive (background grace + keep-alive help); if iOS kills the app it resumes on next launch.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                         Divider()
@@ -228,6 +248,40 @@ struct SettingsView: View {
                     Text("Finished files are in the Files app under Gimme → Downloads.")
                 }
 
+                Section {
+                    Toggle("Only download during window", isOn: $scheduleEnabled)
+                        .tint(accent)
+                        .onChange(of: scheduleEnabled) { _, _ in
+                            manager.scheduleSettingsChanged()
+                        }
+                    if scheduleEnabled {
+                        DatePicker("Start", selection: timeBinding($scheduleStart),
+                                   displayedComponents: .hourAndMinute)
+                        DatePicker("End", selection: timeBinding($scheduleEnd),
+                                   displayedComponents: .hourAndMinute)
+                    }
+                } header: {
+                    Text("Scheduler")
+                } footer: {
+                    Text("Outside the window new downloads wait as Scheduled; use Start Now on a download to override. iOS can't wake Gimme at an exact time if it's been killed — scheduled downloads start when the window opens while the app is alive, or on next launch.")
+                }
+
+                Section {
+                    Toggle("Watch clipboard for links", isOn: $clipboardWatcher)
+                        .tint(accent)
+                    Toggle("Clean filenames", isOn: $cleanFilenames)
+                        .tint(accent)
+                    Button {
+                        showingWifiTransfer = true
+                    } label: {
+                        Label("Wi-Fi Transfer", systemImage: "wifi")
+                    }
+                } header: {
+                    Text("Tools")
+                } footer: {
+                    Text("Clipboard watcher checks for copied links when you open Gimme (iOS may show a paste banner). Clean filenames strips release tags like 1080p/WEB-DL/x264 and formats years as (2024). Wi-Fi Transfer serves your download folder on your local network with no password while open.")
+                }
+
                 Section("About") {
                     Link(destination: URL(string: "https://github.com/Lazurass")!) {
                         HStack(spacing: 12) {
@@ -278,6 +332,9 @@ struct SettingsView: View {
             .scrollContentBackground(.hidden)
             .background(GimmeBackground())
             .navigationTitle("Settings")
+            .sheet(isPresented: $showingWifiTransfer) {
+                WifiTransferSheet()
+            }
             .sheet(isPresented: $showingFolderPicker) {
                 FolderPicker { url in
                     if !manager.setCustomFolder(url) {

@@ -2,6 +2,7 @@ import Foundation
 
 enum DownloadState: String, Codable {
     case queued
+    case scheduled
     case downloading
     case paused
     case completed
@@ -10,6 +11,7 @@ enum DownloadState: String, Codable {
     var label: String {
         switch self {
         case .queued: return "Queued"
+        case .scheduled: return "Scheduled"
         case .downloading: return "Downloading"
         case .paused: return "Paused"
         case .completed: return "Done"
@@ -38,8 +40,27 @@ struct DownloadRecord: Identifiable, Codable, Equatable {
     /// in-app browser so logged-in downloads keep working on resume/retry.
     /// Stored only in this app's Documents folder on this device.
     var headers: [String: String]
+    /// Content-Type seen on the response, used to restore a missing file
+    /// extension at completion. Optional for old records.
+    var mimeType: String?
+    /// Persisted segmented-download state; non-nil while a multi-connection
+    /// download is in progress/paused/failed so it can resume after relaunch.
+    var segmentState: SegmentedState?
+    /// Set when this download duplicates an earlier record (same URL, or
+    /// same filename+size, or same SHA-256 once computed).
+    var duplicateOf: UUID?
+    /// SHA-256 hex, stored after the user runs Verify checksum.
+    var sha256: String?
+    /// True while the file sits in the auth-gated Locked folder.
+    var isLocked: Bool?
 
     var url: URL? { URL(string: urlString) }
+
+    /// Connections in use when segmented, for the row badge ("8×").
+    var segmentedConnections: Int? {
+        guard let segmentState, state == .downloading || state == .paused else { return nil }
+        return segmentState.connections
+    }
 
     var progress: Double? {
         guard totalBytes > 0 else { return nil }
@@ -47,6 +68,32 @@ struct DownloadRecord: Identifiable, Codable, Equatable {
     }
 
     var isActive: Bool { state == .downloading || state == .queued }
+}
+
+/// One byte-range slice of a segmented download.
+struct DownloadSegment: Codable, Equatable {
+    var start: Int64
+    /// Inclusive end offset.
+    var end: Int64
+    var downloaded: Int64
+
+    var length: Int64 { end - start + 1 }
+    var isComplete: Bool { downloaded >= length }
+    var nextOffset: Int64 { start + downloaded }
+}
+
+/// Everything needed to resume a segmented download after pause/relaunch.
+/// The partial file lives at Documents/Segmented/<record-id>.part.
+struct SegmentedState: Codable, Equatable {
+    var totalBytes: Int64
+    var connections: Int
+    var segments: [DownloadSegment]
+    /// Filename from Content-Disposition seen during the probe, if any.
+    var responseFilename: String?
+    var mimeType: String?
+
+    var bytesDownloaded: Int64 { segments.reduce(0) { $0 + $1.downloaded } }
+    var isComplete: Bool { segments.allSatisfy { $0.isComplete } }
 }
 
 struct Bookmark: Identifiable, Codable, Equatable {

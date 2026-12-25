@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 extension Color {
     /// Gimme purple (default accent; user can recolor in Settings).
@@ -18,6 +19,10 @@ struct ContentView: View {
     @EnvironmentObject private var torrents: TorrentManager
     @StateObject private var browser = BrowserModel()
     @State private var selectedTab: AppTab = .browser
+    @Environment(\.scenePhase) private var scenePhase
+    @AppStorage("gimmeClipboardWatcher") private var clipboardWatcher = true
+    @State private var clipboardLink: String?
+    @State private var pendingDuplicate: (url: URL, headers: [String: String], name: String)?
 
     var body: some View {
         TabView(selection: $selectedTab) {
@@ -60,7 +65,9 @@ struct ContentView: View {
         }
         .onAppear {
             browser.downloadHandler = { url, headers in
-                if manager.addDownload(url: url, headers: headers) {
+                if let duplicate = manager.findDuplicate(url: url) {
+                    pendingDuplicate = (url, headers, duplicate.filename)
+                } else if manager.addDownload(url: url, headers: headers) {
                     selectedTab = .downloads
                 }
             }
@@ -72,6 +79,88 @@ struct ContentView: View {
         }
         .onOpenURL { url in
             handleIncoming(url)
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { checkClipboard() }
+        }
+        .confirmationDialog(
+            "Already downloaded / downloading",
+            isPresented: Binding(
+                get: { pendingDuplicate != nil },
+                set: { if !$0 { pendingDuplicate = nil } }),
+            titleVisibility: .visible
+        ) {
+            Button("Download Anyway") {
+                if let pending = pendingDuplicate,
+                   manager.addDownload(url: pending.url, headers: pending.headers,
+                                       allowDuplicate: true) {
+                    selectedTab = .downloads
+                }
+                pendingDuplicate = nil
+            }
+            Button("Cancel", role: .cancel) { pendingDuplicate = nil }
+        } message: {
+            Text("\(pendingDuplicate?.name ?? "This file") is already in your downloads.")
+        }
+        .confirmationDialog(
+            "Link copied — Download?",
+            isPresented: Binding(
+                get: { clipboardLink != nil },
+                set: { if !$0 { clipboardLink = nil } }),
+            titleVisibility: .visible
+        ) {
+            Button("Download") {
+                if let link = clipboardLink { downloadClipboardLink(link) }
+                clipboardLink = nil
+            }
+            if clipboardLink?.lowercased().hasPrefix("magnet:") != true {
+                Button("Open in Browser") {
+                    if let link = clipboardLink, let url = URL(string: link) {
+                        browser.load(url: url)
+                        selectedTab = .browser
+                    }
+                    clipboardLink = nil
+                }
+            }
+            Button("Dismiss", role: .cancel) { clipboardLink = nil }
+        } message: {
+            Text(clipboardLink ?? "")
+        }
+    }
+
+    /// Clipboard watcher: on becoming active, prompt once per copied link.
+    /// No background polling (iOS forbids it); reading the pasteboard may
+    /// show the system paste banner.
+    private func checkClipboard() {
+        guard clipboardWatcher else { return }
+        let pasteboard = UIPasteboard.general
+        let defaults = UserDefaults.standard
+        let lastCount = defaults.integer(forKey: "gimmePasteboardChangeCount")
+        guard pasteboard.changeCount != lastCount else { return }
+        defaults.set(pasteboard.changeCount, forKey: "gimmePasteboardChangeCount")
+        guard let raw = pasteboard.string?
+            .trimmingCharacters(in: .whitespacesAndNewlines),
+            !raw.isEmpty, !raw.contains(" "), !raw.contains("\n") else { return }
+        let lower = raw.lowercased()
+        let isMagnet = lower.hasPrefix("magnet:")
+        let isWeb = (lower.hasPrefix("http://") || lower.hasPrefix("https://"))
+            && URL(string: raw)?.host != nil
+        guard isMagnet || isWeb else { return }
+        guard defaults.string(forKey: "gimmeLastPromptedLink") != raw else { return }
+        defaults.set(raw, forKey: "gimmeLastPromptedLink")
+        clipboardLink = raw
+    }
+
+    private func downloadClipboardLink(_ link: String) {
+        if link.lowercased().hasPrefix("magnet:") {
+            if torrents.addMagnet(link) { selectedTab = .torrent }
+            return
+        }
+        guard let url = URL(string: link) else { return }
+        if let duplicate = manager.findDuplicate(url: url) {
+            pendingDuplicate = (url, [:], duplicate.filename)
+        } else if manager.addDownload(url: url) {
+            selectedTab = .downloads
         }
     }
 

@@ -1,5 +1,6 @@
 import SwiftUI
 import AVFoundation
+import LocalAuthentication
 import UIKit
 
 /// Where finished downloads live: completed records whose file is on disk,
@@ -74,6 +75,14 @@ struct LibraryView: View {
     @State private var playerItem: LibraryItem?
     @State private var renamingItem: LibraryItem?
     @State private var renameText = ""
+    @State private var extractItem: LibraryItem?
+    @State private var checksumItem: LibraryItem?
+    @State private var audioItem: LibraryItem?
+    @State private var pdfItem: LibraryItem?
+    @State private var showingWifiTransfer = false
+    @State private var showingLocked = false
+    @State private var lockedCount = 0
+    @State private var authError: String?
 
     private var visibleItems: [LibraryItem] {
         var list = items.filter { category == .all || $0.category == category }
@@ -108,6 +117,30 @@ struct LibraryView: View {
                     }
 
                     categoryChips
+
+                    HStack(spacing: 10) {
+                        Button {
+                            showingWifiTransfer = true
+                        } label: {
+                            Label("Wi-Fi Transfer", systemImage: "wifi")
+                                .font(.subheadline.weight(.semibold))
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 9)
+                                .gimmeGlassCapsule(interactive: true)
+                        }
+                        .buttonStyle(.plain)
+                        Button {
+                            authenticateLocked()
+                        } label: {
+                            Label("Locked (\(lockedCount))", systemImage: "lock.fill")
+                                .font(.subheadline.weight(.semibold))
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 9)
+                                .gimmeGlassCapsule(interactive: true)
+                        }
+                        .buttonStyle(.plain)
+                        Spacer()
+                    }
 
                     if visibleItems.isEmpty {
                         emptyCard
@@ -147,6 +180,36 @@ struct LibraryView: View {
                         Image(systemName: "ellipsis.circle")
                     }
                 }
+            }
+            .sheet(item: $extractItem) { item in
+                ExtractSheet(url: item.url) { rescan() }
+            }
+            .sheet(item: $checksumItem) { item in
+                ChecksumSheet(url: item.url, filename: item.filename) { hash in
+                    if let record = item.record {
+                        manager.setSHA256(hash, for: record.id)
+                    }
+                }
+            }
+            .sheet(item: $audioItem) { item in
+                AudioExtractSheet(url: item.url, filename: item.filename) { rescan() }
+            }
+            .sheet(item: $pdfItem) { item in
+                PDFToolsSheet(url: item.url, filename: item.filename) { rescan() }
+            }
+            .sheet(isPresented: $showingWifiTransfer) {
+                WifiTransferSheet()
+            }
+            .sheet(isPresented: $showingLocked, onDismiss: { rescan() }) {
+                LockedFilesSheet()
+            }
+            .alert("Locked", isPresented: Binding(
+                get: { authError != nil },
+                set: { if !$0 { authError = nil } }
+            )) {
+                Button("OK", role: .cancel) { authError = nil }
+            } message: {
+                Text(authError ?? "")
             }
             .refreshable { rescan() }
             .onAppear { rescan() }
@@ -266,6 +329,53 @@ struct LibraryView: View {
         } label: {
             Label("Rename", systemImage: "pencil")
         }
+        if ArchiveFormat.isArchive(filename: item.filename) {
+            Button {
+                extractItem = item
+            } label: {
+                Label("Extract", systemImage: "archivebox")
+            }
+        }
+        if item.filename.lowercased().hasSuffix(".pdf") {
+            Button {
+                pdfItem = item
+            } label: {
+                Label("PDF Tools", systemImage: "doc.richtext")
+            }
+        }
+        if FileKind.of(filename: item.filename) == .video {
+            Button {
+                audioItem = item
+            } label: {
+                Label("Extract Audio (.m4a)", systemImage: "waveform")
+            }
+        }
+        Button {
+            checksumItem = item
+        } label: {
+            Label("Verify Checksum", systemImage: "checkmark.shield")
+        }
+        Button {
+            if let record = item.record {
+                _ = manager.cleanName(record)
+            } else {
+                _ = manager.renameOrphanFile(
+                    at: item.url, to: DownloadManager.cleanFilename(item.filename))
+            }
+            rescan()
+        } label: {
+            Label("Clean Name", systemImage: "sparkles")
+        }
+        Button {
+            if let record = item.record {
+                _ = manager.lockRecord(record)
+            } else {
+                _ = manager.lockOrphanFile(at: item.url)
+            }
+            rescan()
+        } label: {
+            Label("Lock File", systemImage: "lock")
+        }
         if let record = item.record {
             Button {
                 UIPasteboard.general.string = record.urlString
@@ -277,6 +387,25 @@ struct LibraryView: View {
             delete(item)
         } label: {
             Label("Delete", systemImage: "trash")
+        }
+    }
+
+    private func authenticateLocked() {
+        let context = LAContext()
+        var error: NSError?
+        guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: &error) else {
+            authError = "Face ID / passcode isn't available on this device."
+            return
+        }
+        context.evaluatePolicy(.deviceOwnerAuthentication,
+                               localizedReason: "Unlock your locked Gimme files") { success, _ in
+            DispatchQueue.main.async {
+                if success {
+                    showingLocked = true
+                } else {
+                    authError = "Authentication failed."
+                }
+            }
         }
     }
 
@@ -305,7 +434,8 @@ struct LibraryView: View {
         var result: [LibraryItem] = []
         var seenPaths: Set<String> = []
 
-        for record in manager.records where record.state == .completed {
+        lockedCount = manager.lockedFiles().count
+        for record in manager.records where record.state == .completed && record.isLocked != true {
             guard let url = manager.fileURL(for: record) else { continue }
             let exists = manager.withSecurityAccess {
                 FileManager.default.fileExists(atPath: url.path)
@@ -424,6 +554,111 @@ private struct ThumbnailView: View {
             }
         default:
             break
+        }
+    }
+}
+
+
+// MARK: - Locked files (auth-gated by caller)
+
+private struct LockedFilesSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.gimmeAccent) private var accent
+    @EnvironmentObject private var manager: DownloadManager
+    @State private var files: [DownloadManager.FolderFile] = []
+    @State private var previewItem: ShareItem?
+    @State private var playerItem: LibraryItem?
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if files.isEmpty {
+                    Text("No locked files. Long-press a Library file and choose Lock File.")
+                        .foregroundStyle(.secondary)
+                }
+                ForEach(files, id: \.url.path) { file in
+                    HStack(spacing: 12) {
+                        Image(systemName: "lock.fill")
+                            .foregroundStyle(accent)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(file.url.lastPathComponent)
+                                .lineLimit(2)
+                                .truncationMode(.middle)
+                            Text(Format.bytes(file.size))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Button("Unlock") { unlock(file) }
+                            .font(.subheadline.weight(.semibold))
+                    }
+                    .contentShape(Rectangle())
+                    .onTapGesture { open(file) }
+                    .swipeActions {
+                        Button(role: .destructive) {
+                            delete(file)
+                        } label: {
+                            Label("Delete", systemImage: "trash")
+                        }
+                    }
+                }
+            }
+            .navigationTitle("Locked")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Done") { dismiss() }
+                }
+            }
+            .onAppear { reload() }
+            .sheet(item: $previewItem) { item in
+                QuickLookPreview(url: item.url).ignoresSafeArea()
+            }
+            .sheet(item: $playerItem) { item in
+                PlayerSheet(url: item.url, title: item.filename)
+            }
+        }
+    }
+
+    private func reload() {
+        files = manager.lockedFiles()
+    }
+
+    private func record(for file: DownloadManager.FolderFile) -> DownloadRecord? {
+        manager.records.first {
+            $0.isLocked == true
+                && manager.fileURL(for: $0)?.standardizedFileURL.path
+                    == file.url.standardizedFileURL.path
+        }
+    }
+
+    private func unlock(_ file: DownloadManager.FolderFile) {
+        if let record = record(for: file) {
+            _ = manager.unlockRecord(record)
+        } else {
+            _ = manager.unlockOrphanFile(at: file.url)
+        }
+        reload()
+    }
+
+    private func delete(_ file: DownloadManager.FolderFile) {
+        if let record = record(for: file) {
+            manager.delete(record)
+        } else {
+            try? FileManager.default.removeItem(at: file.url)
+        }
+        reload()
+    }
+
+    private func open(_ file: DownloadManager.FolderFile) {
+        let name = file.url.lastPathComponent
+        switch FileKind.of(filename: name) {
+        case .video, .audio:
+            playerItem = LibraryItem(url: file.url, filename: name,
+                                     size: file.size, date: file.modifiedAt,
+                                     record: record(for: file))
+        case .image, .other:
+            previewItem = ShareItem(url: file.url)
         }
     }
 }

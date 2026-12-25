@@ -18,7 +18,7 @@ private enum TransferFilter: String, CaseIterable {
     func matches(_ record: DownloadRecord) -> Bool {
         switch self {
         case .all: return true
-        case .active: return record.isActive
+        case .active: return record.isActive || record.state == .scheduled
         case .completed: return record.state == .completed
         case .paused: return record.state == .paused
         case .failed: return record.state == .failed
@@ -44,6 +44,11 @@ struct DownloadsView: View {
     @State private var renameText = ""
     @State private var inputError: String?
     @State private var infoMessage: String?
+    @State private var extractRecord: DownloadRecord?
+    @State private var checksumRecord: DownloadRecord?
+    @State private var audioRecord: DownloadRecord?
+    @State private var pdfRecord: DownloadRecord?
+    @State private var pendingDuplicate: (url: URL, name: String)?
     @Environment(\.editMode) private var editMode
 
     private var isEditing: Bool { editMode?.wrappedValue.isEditing == true }
@@ -87,7 +92,7 @@ struct DownloadsView: View {
                         isEditing: isEditing,
                         onOpen: { open(record) },
                         onPause: { manager.pause(record) },
-                        onResume: { manager.resume(record) },
+                        onResume: { record.state == .scheduled ? manager.startNow(record) : manager.resume(record) },
                         onRetry: { manager.retry(record) },
                         onShare: {
                             if let url = manager.fileURL(for: record) {
@@ -127,6 +132,49 @@ struct DownloadsView: View {
                                 renamingRecord = record
                             } label: {
                                 Label("Rename", systemImage: "pencil")
+                            }
+                            if ArchiveFormat.isArchive(filename: record.filename) {
+                                Button {
+                                    extractRecord = record
+                                } label: {
+                                    Label("Extract", systemImage: "archivebox")
+                                }
+                            }
+                            if record.filename.lowercased().hasSuffix(".pdf") {
+                                Button {
+                                    pdfRecord = record
+                                } label: {
+                                    Label("PDF Tools", systemImage: "doc.richtext")
+                                }
+                            }
+                            if FileKind.of(filename: record.filename) == .video {
+                                Button {
+                                    audioRecord = record
+                                } label: {
+                                    Label("Extract Audio (.m4a)", systemImage: "waveform")
+                                }
+                            }
+                            Button {
+                                checksumRecord = record
+                            } label: {
+                                Label("Verify Checksum", systemImage: "checkmark.shield")
+                            }
+                            Button {
+                                _ = manager.cleanName(record)
+                            } label: {
+                                Label("Clean Name", systemImage: "sparkles")
+                            }
+                            Button {
+                                _ = manager.lockRecord(record)
+                            } label: {
+                                Label("Lock File", systemImage: "lock")
+                            }
+                        }
+                        if record.state == .scheduled || record.state == .paused {
+                            Button {
+                                manager.startNow(record)
+                            } label: {
+                                Label("Start Now", systemImage: "play.circle")
                             }
                         }
                         Button {
@@ -205,6 +253,46 @@ struct DownloadsView: View {
                 if let url = manager.fileURL(for: record) {
                     PlayerSheet(url: url, title: record.filename)
                 }
+            }
+            .sheet(item: $extractRecord) { record in
+                if let url = manager.fileURL(for: record) {
+                    ExtractSheet(url: url)
+                }
+            }
+            .sheet(item: $checksumRecord) { record in
+                if let url = manager.fileURL(for: record) {
+                    ChecksumSheet(url: url, filename: record.filename) { hash in
+                        manager.setSHA256(hash, for: record.id)
+                    }
+                }
+            }
+            .sheet(item: $audioRecord) { record in
+                if let url = manager.fileURL(for: record) {
+                    AudioExtractSheet(url: url, filename: record.filename)
+                }
+            }
+            .sheet(item: $pdfRecord) { record in
+                if let url = manager.fileURL(for: record) {
+                    PDFToolsSheet(url: url, filename: record.filename)
+                }
+            }
+            .confirmationDialog(
+                "Already downloaded / downloading",
+                isPresented: Binding(
+                    get: { pendingDuplicate != nil },
+                    set: { if !$0 { pendingDuplicate = nil } }),
+                titleVisibility: .visible
+            ) {
+                Button("Download Anyway") {
+                    if let pending = pendingDuplicate {
+                        _ = manager.addDownload(url: pending.url, allowDuplicate: true)
+                        urlText = ""
+                    }
+                    pendingDuplicate = nil
+                }
+                Button("Cancel", role: .cancel) { pendingDuplicate = nil }
+            } message: {
+                Text("\(pendingDuplicate?.name ?? "This file") is already in your downloads.")
             }
             .alert("Rename", isPresented: Binding(
                 get: { renamingRecord != nil },
@@ -708,6 +796,10 @@ struct DownloadsView: View {
             inputError = "That doesn't look like a valid http/https link."
             return
         }
+        if let duplicate = manager.findDuplicate(url: url) {
+            pendingDuplicate = (url, duplicate.filename)
+            return
+        }
         if manager.addDownload(url: url) {
             urlText = ""
         } else {
@@ -762,12 +854,32 @@ private struct DownloadRow: View {
                 .frame(width: 32)
 
             VStack(alignment: .leading, spacing: 4) {
-                Text(record.filename)
-                    .font(.subheadline.weight(.medium))
-                    .lineLimit(2)
-                    .truncationMode(.middle)
+                HStack(spacing: 6) {
+                    Text(record.filename)
+                        .font(.subheadline.weight(.medium))
+                        .lineLimit(2)
+                        .truncationMode(.middle)
+                    if let connections = record.segmentedConnections {
+                        Text("\(connections)×")
+                            .font(.caption2.weight(.bold))
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(accent.opacity(0.2), in: Capsule())
+                            .foregroundStyle(accent)
+                            .fixedSize()
+                    }
+                    if record.duplicateOf != nil {
+                        Text("Duplicate")
+                            .font(.caption2.weight(.bold))
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(Color.orange.opacity(0.2), in: Capsule())
+                            .foregroundStyle(.orange)
+                            .fixedSize()
+                    }
+                }
                 statusLine
-                if record.state == .downloading || record.state == .queued || record.state == .paused {
+                if record.state == .downloading || record.state == .queued || record.state == .paused || record.state == .scheduled {
                     if let progress = record.progress {
                         ProgressView(value: progress)
                             .tint(accent)
@@ -827,6 +939,8 @@ private struct DownloadRow: View {
             return parts.joined(separator: " · ")
         case .queued:
             return "Queued"
+        case .scheduled:
+            return "Scheduled · window \(DownloadManager.shared.scheduleWindowText)"
         case .paused:
             if record.totalBytes > 0 {
                 let percent = Int((record.progress ?? 0) * 100)
@@ -850,6 +964,14 @@ private struct DownloadRow: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Pause")
+            case .scheduled:
+                Button(action: onResume) {
+                    Image(systemName: "play.circle.fill")
+                        .font(.title2)
+                        .foregroundStyle(accent)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Start now")
             case .paused:
                 Button(action: onResume) {
                     Image(systemName: "play.circle.fill")
