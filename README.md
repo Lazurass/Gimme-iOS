@@ -199,27 +199,6 @@ Example: `gimme://download?url=https%3A%2F%2Fexample.com%2Ffile.zip`
 Opens Gimme and starts that download. This is also how the share extension
 hands links to the app.
 
-## Limits (honest ones)
-
-- **Direct file links only.** Gimme downloads files; it does not rip streams.
-  DRM and `blob:`/segmented streams (Netflix, Spotify, most big streaming
-  sites, many "video downloader" bait pages) can't be grabbed — Gimme tells
-  you instead of faking it.
-- Some sites hide their real file URLs behind JavaScript players or one-time
-  tokens; if the Download scan finds nothing, that site is one of those.
-- Pause/resume needs server range support; without it, resume restarts the
-  file from zero.
-- If a site's login session expires, a queued/paused download from it may
-  fail with HTTP 401/403 — reopen the site in the browser, log in again, and
-  start it fresh.
-
-## Not included (possible v2)
-
-- **Cloud connectors (Google Drive / Dropbox upload)** — deliberately left
-  out: they need your own OAuth/API credentials registered with Google/
-  Dropbox, which can't be baked into a sideloaded IPA for someone else.
-  Possible later if you register your own API app.
-
 ## Building
 
 No Mac needed: GitHub Actions (macOS runner) generates the Xcode project with
