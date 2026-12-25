@@ -111,13 +111,28 @@ struct HistoryEntry: Identifiable, Codable, Equatable {
 }
 
 enum Format {
+    // Shared formatter: the class-method variant allocates a new
+    // ByteCountFormatter on every call, and these run per row per render.
+    private static let byteFormatter: ByteCountFormatter = {
+        let formatter = ByteCountFormatter()
+        formatter.countStyle = .file
+        return formatter
+    }()
+    private static let formatterLock = NSLock()
+
+    private static func byteCount(_ value: Int64) -> String {
+        formatterLock.lock()
+        defer { formatterLock.unlock() }
+        return byteFormatter.string(fromByteCount: max(0, value))
+    }
+
     static func bytes(_ value: Int64) -> String {
-        ByteCountFormatter.string(fromByteCount: max(0, value), countStyle: .file)
+        byteCount(value)
     }
 
     static func speed(_ bytesPerSecond: Double) -> String {
         guard bytesPerSecond > 0 else { return "" }
-        return ByteCountFormatter.string(fromByteCount: Int64(bytesPerSecond), countStyle: .file) + "/s"
+        return byteCount(Int64(bytesPerSecond)) + "/s"
     }
 
     /// "0 KB" instead of "0 B" / "Zero KB" for stat tiles.

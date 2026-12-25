@@ -53,6 +53,18 @@ final class DownloadManager: NSObject, ObservableObject {
     private var scheduleTimer: Timer?
     private var segmentedBackgroundTask: UIBackgroundTaskIdentifier = .invalid
     private var lastProgressSave = Date.distantPast
+    // Progress publishing throttle: didWriteData can fire many times a
+    // second; publishing each one re-renders every observing view.
+    private var lastProgressPublish: [UUID: Date] = [:]
+    private var pendingProgress: [UUID: (written: Int64, expected: Int64)] = [:]
+    private var progressFlushScheduled: Set<UUID> = []
+    private var lastLiveActivityRefresh = Date.distantPast
+    private let saveQueue = DispatchQueue(label: "com.lazurass.gimme.save",
+                                          qos: .utility)
+    // Storage stats are read from view bodies; cache briefly so a render
+    // never triggers a directory scan / filesystem stat.
+    private var cachedFolderSize: (value: Int64, date: Date)?
+    private var cachedFreeSpace: (value: Int64, date: Date)?
     private let fileMoveLock = NSLock()
 
     var activeCount: Int { records.filter { $0.isActive }.count }
@@ -156,8 +168,12 @@ final class DownloadManager: NSObject, ObservableObject {
     }
 
     private func save() {
-        guard let data = try? JSONEncoder().encode(records) else { return }
-        try? data.write(to: Self.recordsURL, options: .atomic)
+        // Encode + write off the main thread; serial queue keeps order.
+        let snapshot = records
+        saveQueue.async {
+            guard let data = try? JSONEncoder().encode(snapshot) else { return }
+            try? data.write(to: Self.recordsURL, options: .atomic)
+        }
     }
 
     /// Reattach to background tasks that survived app termination and fix up
@@ -446,7 +462,13 @@ final class DownloadManager: NSObject, ObservableObject {
     }
 
     func downloadsFolderSize() -> Int64 {
-        scanCurrentFolder().reduce(0) { $0 + $1.size }
+        if let cached = cachedFolderSize,
+           Date().timeIntervalSince(cached.date) < 2 {
+            return cached.value
+        }
+        let value = scanCurrentFolder().reduce(0) { $0 + $1.size }
+        cachedFolderSize = (value, Date())
+        return value
     }
 
     // MARK: - Custom download folder (security-scoped bookmark)
@@ -680,8 +702,14 @@ final class DownloadManager: NSObject, ObservableObject {
     }
 
     func freeSpace() -> Int64 {
+        if let cached = cachedFreeSpace,
+           Date().timeIntervalSince(cached.date) < 2 {
+            return cached.value
+        }
         let attrs = try? FileManager.default.attributesOfFileSystem(forPath: Self.documentsURL.path)
-        return (attrs?[.systemFreeSize] as? NSNumber)?.int64Value ?? 0
+        let value = (attrs?[.systemFreeSize] as? NSNumber)?.int64Value ?? 0
+        cachedFreeSpace = (value, Date())
+        return value
     }
 
     // MARK: - Scheduler
@@ -858,6 +886,16 @@ final class DownloadManager: NSObject, ObservableObject {
         return true
     }
 
+    /// Publish a speed only when it actually moved (dict assignment
+    /// invalidates observers even for an identical value).
+    private func setSpeed(_ value: Double, for id: UUID) {
+        if let old = speeds[id], old > 0,
+           abs(value - old) / old < 0.02 {
+            return
+        }
+        speeds[id] = value
+    }
+
     private func segmentedProgress(id: UUID, state: SegmentedState) {
         guard records.contains(where: { $0.id == id }) else { return }
         let now = Date()
@@ -866,7 +904,7 @@ final class DownloadManager: NSObject, ObservableObject {
             let elapsed = now.timeIntervalSince(sample.date)
             if elapsed >= 0.5 {
                 let delta = bytes - sample.bytes
-                if delta >= 0 { speeds[id] = Double(delta) / elapsed }
+                if delta >= 0 { setSpeed(Double(delta) / elapsed, for: id) }
                 speedSamples[id] = (now, bytes)
             }
         } else {
@@ -1011,9 +1049,15 @@ final class DownloadManager: NSObject, ObservableObject {
     func refreshLiveActivity() {
         let active = records.filter { $0.state == .downloading }
         guard !active.isEmpty else {
+            lastLiveActivityRefresh = .distantPast
             LiveActivityManager.shared.refresh(title: nil, state: nil)
             return
         }
+        // Called on every progress tick; the activity itself only updates
+        // every ~2s, so skip the aggregation/formatting in between.
+        let now = Date()
+        guard now.timeIntervalSince(lastLiveActivityRefresh) >= 1 else { return }
+        lastLiveActivityRefresh = now
         let title = active.count == 1 ? active[0].filename : "\(active.count) downloads"
         let knownTotal = active.reduce(Int64(0)) { $0 + max(0, $1.totalBytes) }
         let downloaded = active.reduce(Int64(0)) { $0 + $1.bytesDownloaded }
@@ -1288,31 +1332,63 @@ extension DownloadManager: URLSessionDownloadDelegate {
         DispatchQueue.main.async { [weak self] in
             guard let self,
                   self.records.contains(where: { $0.id == id && $0.state == .downloading }) else { return }
+            // Throttle publishing to ~4/s per download (trailing flush
+            // below keeps the last value); unthrottled, this re-rendered
+            // the whole UI on every network chunk.
             let now = Date()
-            if let sample = self.speedSamples[id] {
-                let elapsed = now.timeIntervalSince(sample.date)
-                if elapsed >= 0.5 {
-                    let delta = totalBytesWritten - sample.bytes
-                    if delta >= 0 {
-                        self.speeds[id] = Double(delta) / elapsed
+            if let last = self.lastProgressPublish[id],
+               now.timeIntervalSince(last) < 0.25 {
+                self.pendingProgress[id] = (totalBytesWritten,
+                                            totalBytesExpectedToWrite)
+                if !self.progressFlushScheduled.contains(id) {
+                    self.progressFlushScheduled.insert(id)
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
+                        guard let self else { return }
+                        self.progressFlushScheduled.remove(id)
+                        guard let pending = self.pendingProgress.removeValue(forKey: id),
+                              self.records.contains(where: {
+                                  $0.id == id && $0.state == .downloading
+                              }) else { return }
+                        self.publishProgress(id: id, written: pending.written,
+                                             expected: pending.expected)
                     }
-                    self.speedSamples[id] = (now, totalBytesWritten)
                 }
-            } else {
-                self.speedSamples[id] = (now, totalBytesWritten)
+                return
             }
-            self.update(id) { record in
-                record.bytesDownloaded = totalBytesWritten
-                if totalBytesExpectedToWrite > 0 {
-                    record.totalBytes = totalBytesExpectedToWrite
-                }
-            }
-            if now.timeIntervalSince(self.lastProgressSave) > 5 {
-                self.lastProgressSave = now
-                self.save()
-            }
-            self.refreshLiveActivity()
+            self.publishProgress(id: id, written: totalBytesWritten,
+                                 expected: totalBytesExpectedToWrite)
         }
+    }
+
+    /// Apply one (throttled) progress update on the main queue.
+    private func publishProgress(id: UUID, written totalBytesWritten: Int64,
+                                 expected totalBytesExpectedToWrite: Int64) {
+        lastProgressPublish[id] = Date()
+        pendingProgress[id] = nil
+        let now = Date()
+        if let sample = speedSamples[id] {
+            let elapsed = now.timeIntervalSince(sample.date)
+            if elapsed >= 0.5 {
+                let delta = totalBytesWritten - sample.bytes
+                if delta >= 0 {
+                    setSpeed(Double(delta) / elapsed, for: id)
+                }
+                speedSamples[id] = (now, totalBytesWritten)
+            }
+        } else {
+            speedSamples[id] = (now, totalBytesWritten)
+        }
+        update(id) { record in
+            record.bytesDownloaded = totalBytesWritten
+            if totalBytesExpectedToWrite > 0 {
+                record.totalBytes = totalBytesExpectedToWrite
+            }
+        }
+        if now.timeIntervalSince(lastProgressSave) > 5 {
+            lastProgressSave = now
+            save()
+        }
+        refreshLiveActivity()
     }
 
     func urlSession(_ session: URLSession,

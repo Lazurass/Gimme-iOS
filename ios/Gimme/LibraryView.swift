@@ -1,5 +1,6 @@
 import SwiftUI
 import AVFoundation
+import ImageIO
 import LocalAuthentication
 import UIKit
 
@@ -100,8 +101,20 @@ struct LibraryView: View {
 
     private var totalSize: Int64 { items.reduce(0) { $0 + $1.size } }
 
+    /// Identity of everything the Library shows from records; progress
+    /// updates to in-flight downloads don't change it.
+    private var completedSignature: String {
+        manager.records
+            .filter { $0.state == .completed }
+            .map { "\($0.id.uuidString)|\($0.filename)|\($0.isLocked == true)" }
+            .joined(separator: ";")
+    }
+
+    @State private var rescanGeneration = 0
+
     var body: some View {
-        NavigationStack {
+        let visible = visibleItems
+        return NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     VStack(alignment: .leading, spacing: 1) {
@@ -142,12 +155,12 @@ struct LibraryView: View {
                         Spacer()
                     }
 
-                    if visibleItems.isEmpty {
+                    if visible.isEmpty {
                         emptyCard
                     } else {
                         LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 12)],
                                   spacing: 12) {
-                            ForEach(visibleItems) { item in
+                            ForEach(visible) { item in
                                 LibraryCard(item: item)
                                     .onTapGesture { open(item) }
                                     .contextMenu { contextMenu(for: item) }
@@ -213,7 +226,12 @@ struct LibraryView: View {
             }
             .refreshable { rescan() }
             .onAppear { rescan() }
-            .onChange(of: manager.records) { _, _ in rescan() }
+            // Only when the finished/locked set changes — records also
+            // change on every download progress tick, and rescanning
+            // (directory scan + stat per file) on each one was a
+            // main-thread hitch for the whole app.
+            .onChange(of: completedSignature) { _, _ in rescan() }
+            .onChange(of: manager.customFolderName) { _, _ in rescan() }
             .sheet(item: $shareItem) { item in
                 ShareSheet(url: item.url)
             }
@@ -249,13 +267,19 @@ struct LibraryView: View {
         }
     }
 
+    private var categoryCounts: [LibraryCategory: Int] {
+        var counts: [LibraryCategory: Int] = [.all: items.count]
+        for item in items {
+            counts[item.category, default: 0] += 1
+        }
+        return counts
+    }
+
     private var categoryChips: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
                 ForEach(LibraryCategory.allCases, id: \.self) { option in
-                    let count = items.filter {
-                        option == .all || $0.category == option
-                    }.count
+                    let count = categoryCounts[option] ?? 0
                     Button {
                         category = option
                     } label: {
@@ -431,39 +455,52 @@ struct LibraryView: View {
     /// Rebuild the item list: completed records with a file on disk, plus
     /// orphan files in the current download folder.
     private func rescan() {
-        var result: [LibraryItem] = []
-        var seenPaths: Set<String> = []
+        // Directory scans + per-file stats run off the main thread;
+        // generation counter drops stale results if rescans overlap.
+        rescanGeneration += 1
+        let generation = rescanGeneration
+        let records = manager.records
+        let manager = manager
+        Task.detached(priority: .userInitiated) {
+            var result: [LibraryItem] = []
+            var seenPaths: Set<String> = []
 
-        lockedCount = manager.lockedFiles().count
-        for record in manager.records where record.state == .completed && record.isLocked != true {
-            guard let url = manager.fileURL(for: record) else { continue }
-            let exists = manager.withSecurityAccess {
-                FileManager.default.fileExists(atPath: url.path)
+            let locked = manager.lockedFiles().count
+            for record in records where record.state == .completed && record.isLocked != true {
+                guard let url = manager.fileURL(for: record) else { continue }
+                let exists = manager.withSecurityAccess {
+                    FileManager.default.fileExists(atPath: url.path)
+                }
+                guard exists else { continue }
+                seenPaths.insert(url.standardizedFileURL.path)
+                let size = max(record.totalBytes, record.bytesDownloaded)
+                result.append(LibraryItem(
+                    url: url,
+                    filename: record.filename,
+                    size: size,
+                    date: record.completedAt ?? record.createdAt,
+                    record: record
+                ))
             }
-            guard exists else { continue }
-            seenPaths.insert(url.standardizedFileURL.path)
-            let size = max(record.totalBytes, record.bytesDownloaded)
-            result.append(LibraryItem(
-                url: url,
-                filename: record.filename,
-                size: size,
-                date: record.completedAt ?? record.createdAt,
-                record: record
-            ))
-        }
 
-        for file in manager.scanCurrentFolder() {
-            guard !seenPaths.contains(file.url.standardizedFileURL.path) else { continue }
-            result.append(LibraryItem(
-                url: file.url,
-                filename: file.url.lastPathComponent,
-                size: file.size,
-                date: file.modifiedAt,
-                record: nil
-            ))
-        }
+            for file in manager.scanCurrentFolder() {
+                guard !seenPaths.contains(file.url.standardizedFileURL.path) else { continue }
+                result.append(LibraryItem(
+                    url: file.url,
+                    filename: file.url.lastPathComponent,
+                    size: file.size,
+                    date: file.modifiedAt,
+                    record: nil
+                ))
+            }
 
-        items = result
+            let scanned = result
+            await MainActor.run {
+                guard generation == rescanGeneration else { return }
+                lockedCount = locked
+                items = scanned
+            }
+        }
     }
 }
 
@@ -494,6 +531,14 @@ private struct LibraryCard: View {
         .gimmeGlass(cornerRadius: 22)
         .contentShape(Rectangle())
     }
+}
+
+private enum ThumbnailCache {
+    static let shared: NSCache<NSString, UIImage> = {
+        let cache = NSCache<NSString, UIImage>()
+        cache.countLimit = 200
+        return cache
+    }()
 }
 
 private struct ThumbnailView: View {
@@ -537,12 +582,30 @@ private struct ThumbnailView: View {
 
     private func loadThumbnail() async {
         guard image == nil else { return }
+        let key = item.url.path as NSString
+        if let cached = ThumbnailCache.shared.object(forKey: key) {
+            image = cached
+            return
+        }
         manager.beginAccessForFile()
+        let loaded: UIImage?
         switch item.category {
         case .images:
-            if let full = UIImage(contentsOfFile: item.url.path) {
-                image = await full.byPreparingThumbnail(ofSize: CGSize(width: 400, height: 300))
-            }
+            // ImageIO downsamples during decode, off the main thread;
+            // UIImage(contentsOfFile:) decoded the full-size image on
+            // main for every card, every time it scrolled into view.
+            let url = item.url
+            loaded = await Task.detached(priority: .userInitiated) {
+                guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+                      let cgImage = CGImageSourceCreateThumbnailAtIndex(
+                        source, 0,
+                        [kCGImageSourceCreateThumbnailFromImageAlways: true,
+                         kCGImageSourceThumbnailMaxPixelSize: 400,
+                         kCGImageSourceCreateThumbnailWithTransform: true]
+                            as CFDictionary)
+                else { return nil as UIImage? }
+                return UIImage(cgImage: cgImage)
+            }.value
         case .videos:
             let asset = AVURLAsset(url: item.url)
             let generator = AVAssetImageGenerator(asset: asset)
@@ -550,10 +613,16 @@ private struct ThumbnailView: View {
             generator.maximumSize = CGSize(width: 400, height: 300)
             let time = CMTime(seconds: 0.5, preferredTimescale: 600)
             if let generated = try? await generator.image(at: time) {
-                image = UIImage(cgImage: generated.image)
+                loaded = UIImage(cgImage: generated.image)
+            } else {
+                loaded = nil
             }
         default:
-            break
+            loaded = nil
+        }
+        if let loaded {
+            ThumbnailCache.shared.setObject(loaded, forKey: key)
+            image = loaded
         }
     }
 }

@@ -73,19 +73,24 @@ struct DownloadsView: View {
     }
 
     var body: some View {
-        NavigationStack {
+        // Computed once per render: these used to re-filter/re-sort the
+        // whole record list several times per body evaluation.
+        let visible = visibleRecords
+        let stats = computeStats()
+        let counts = filterCounts
+        return NavigationStack {
             List(selection: $selection) {
                 headerRow(pasteBar)
-                headerRow(storageCard)
-                headerRow(speedCard)
-                headerRow(compactStatsRow)
+                headerRow(storageCard(stats))
+                headerRow(speedCard(stats))
+                headerRow(compactStatsRow(stats))
                 headerRow(transfersHeader)
-                headerRow(filterChips)
+                headerRow(filterChips(counts))
 
-                if visibleRecords.isEmpty {
+                if visible.isEmpty {
                     headerRow(emptyCard)
                 }
-                ForEach(visibleRecords) { record in
+                ForEach(visible) { record in
                     downloadRow(record)
                 }
 
@@ -235,6 +240,7 @@ struct DownloadsView: View {
         DownloadRow(
             record: record,
             speed: manager.speeds[record.id] ?? 0,
+            accent: accent,
             isEditing: isEditing,
             onOpen: { open(record) },
             onPause: { manager.pause(record) },
@@ -247,6 +253,7 @@ struct DownloadsView: View {
                 }
             }
         )
+        .equatable()
         .tag(record.id)
         .listRowSeparator(.hidden)
         .listRowBackground(Color.clear)
@@ -398,32 +405,53 @@ struct DownloadsView: View {
 
     // MARK: - Stats cards
 
-    private var completedCount: Int {
-        manager.records.filter { $0.state == .completed }.count
-    }
-    private var failedCount: Int {
-        manager.records.filter { $0.state == .failed }.count
-    }
-    private var totalSpeed: Double {
-        manager.speeds.values.reduce(0, +)
-    }
-    /// Bytes still to fetch across active/queued downloads with known totals.
-    private var remainingBytes: Int64 {
-        manager.records
-            .filter { $0.isActive && $0.totalBytes > 0 }
-            .reduce(0) { $0 + max(0, $1.totalBytes - $1.bytesDownloaded) }
-    }
-    private var overallProgress: Double {
-        let known = manager.records.filter { $0.isActive && $0.totalBytes > 0 }
-        let total = known.reduce(Int64(0)) { $0 + $1.totalBytes }
-        guard total > 0 else { return 0 }
-        let done = known.reduce(Int64(0)) { $0 + min($1.bytesDownloaded, $1.totalBytes) }
-        return min(1, Double(done) / Double(total))
+    private struct Stats {
+        var completedCount = 0
+        var failedCount = 0
+        var totalSpeed = 0.0
+        /// Bytes still to fetch across active/queued downloads.
+        var remainingBytes: Int64 = 0
+        var overallProgress = 0.0
     }
 
-    private var storageCard: some View {
+    /// One pass over records (was five separate filter/reduce passes,
+    /// re-run on every progress publish).
+    private func computeStats() -> Stats {
+        var stats = Stats()
+        stats.totalSpeed = manager.speeds.values.reduce(0, +)
+        var knownTotal: Int64 = 0
+        var knownDone: Int64 = 0
+        for record in manager.records {
+            switch record.state {
+            case .completed: stats.completedCount += 1
+            case .failed: stats.failedCount += 1
+            default: break
+            }
+            if record.isActive && record.totalBytes > 0 {
+                stats.remainingBytes += max(0, record.totalBytes - record.bytesDownloaded)
+                knownTotal += record.totalBytes
+                knownDone += min(record.bytesDownloaded, record.totalBytes)
+            }
+        }
+        if knownTotal > 0 {
+            stats.overallProgress = min(1, Double(knownDone) / Double(knownTotal))
+        }
+        return stats
+    }
+
+    private var filterCounts: [TransferFilter: Int] {
+        var counts: [TransferFilter: Int] = [:]
+        for record in manager.records {
+            for option in TransferFilter.allCases where option.matches(record) {
+                counts[option, default: 0] += 1
+            }
+        }
+        return counts
+    }
+
+    private func storageCard(_ stats: Stats) -> some View {
         let free = manager.freeSpace()
-        let remaining = remainingBytes
+        let remaining = stats.remainingBytes
         let notEnough = remaining > free
         return VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 12) {
@@ -468,7 +496,7 @@ struct DownloadsView: View {
         .gimmeGlass(cornerRadius: 28)
     }
 
-    private var speedCard: some View {
+    private func speedCard(_ stats: Stats) -> some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 8) {
                 Image(systemName: "waveform")
@@ -496,7 +524,7 @@ struct DownloadsView: View {
                 .gimmeGlassCapsule()
             }
             HStack(alignment: .center) {
-                Text(Format.speedOrZero(totalSpeed))
+                Text(Format.speedOrZero(stats.totalSpeed))
                     .font(.system(size: 40, weight: .bold, design: .rounded))
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
@@ -513,7 +541,7 @@ struct DownloadsView: View {
                         .fill(Color.primary.opacity(0.12))
                     Capsule()
                         .fill(accent)
-                        .frame(width: geometry.size.width * CGFloat(overallProgress))
+                        .frame(width: geometry.size.width * CGFloat(stats.overallProgress))
                 }
             }
             .frame(height: 4)
@@ -521,7 +549,7 @@ struct DownloadsView: View {
                 innerTile(icon: "arrow.down.circle.fill", iconColor: .green,
                           label: "Active", value: "\(manager.activeCount)")
                 innerTile(icon: "checkmark.circle.fill", iconColor: accent,
-                          label: "Completed", value: "\(completedCount)")
+                          label: "Completed", value: "\(stats.completedCount)")
                 innerTile(icon: "doc.fill", iconColor: .secondary,
                           label: "Files", value: "\(manager.records.count)")
             }
@@ -560,11 +588,11 @@ struct DownloadsView: View {
     }
 
     /// Failed + all-time + 7-day chart, kept compact under the big cards.
-    private var compactStatsRow: some View {
+    private func compactStatsRow(_ stats: Stats) -> some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 10) {
                 statChip(icon: "exclamationmark.circle.fill",
-                         value: "\(failedCount)", label: "Failed")
+                         value: "\(stats.failedCount)", label: "Failed")
                 statChip(icon: "arrow.down.circle.fill",
                          value: Format.bytes(manager.totalDownloadedBytes),
                          label: "All-time")
@@ -600,14 +628,20 @@ struct DownloadsView: View {
         let calendar = Calendar.current
         let today = calendar.startOfDay(for: Date())
         let letters = ["S", "M", "T", "W", "T", "F", "S"]
-        return (0..<7).reversed().map { offset in
-            let day = calendar.date(byAdding: .day, value: -offset, to: today) ?? today
-            let count = manager.records.filter { record in
-                guard let completedAt = record.completedAt else { return false }
-                return calendar.isDate(completedAt, inSameDayAs: day)
-            }.count
+        // Single pass bucketing by day offset (was a full filter per day).
+        var counts = [Int](repeating: 0, count: 7)
+        for record in manager.records {
+            guard let completedAt = record.completedAt else { continue }
+            let day = calendar.startOfDay(for: completedAt)
+            if let offset = calendar.dateComponents([.day], from: day, to: today).day,
+               (0..<7).contains(offset) {
+                counts[6 - offset] += 1
+            }
+        }
+        return (0..<7).map { index in
+            let day = calendar.date(byAdding: .day, value: index - 6, to: today) ?? today
             let weekday = calendar.component(.weekday, from: day)
-            return (label: letters[(weekday - 1) % 7], count: count)
+            return (label: letters[(weekday - 1) % 7], count: counts[index])
         }
     }
 
@@ -686,11 +720,11 @@ struct DownloadsView: View {
         }
     }
 
-    private var filterChips: some View {
+    private func filterChips(_ counts: [TransferFilter: Int]) -> some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
                 ForEach(TransferFilter.allCases, id: \.self) { option in
-                    let count = manager.records.filter { option.matches($0) }.count
+                    let count = counts[option] ?? 0
                     Button {
                         filter = option
                     } label: {
@@ -827,11 +861,21 @@ struct DownloadsView: View {
 
 // MARK: - Row
 
-private struct DownloadRow: View {
-    @Environment(\.gimmeAccent) private var accent
+private struct DownloadRow: View, Equatable {
     let record: DownloadRecord
     let speed: Double
+    let accent: Color
     let isEditing: Bool
+
+    // Closures are recreated every render; equality is about what's
+    // drawn, so unchanged rows (e.g. completed ones during a download)
+    // skip re-rendering entirely.
+    static func == (lhs: DownloadRow, rhs: DownloadRow) -> Bool {
+        lhs.record == rhs.record
+            && lhs.speed == rhs.speed
+            && lhs.accent == rhs.accent
+            && lhs.isEditing == rhs.isEditing
+    }
     let onOpen: () -> Void
     let onPause: () -> Void
     let onResume: () -> Void

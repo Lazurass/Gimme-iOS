@@ -79,7 +79,16 @@ final class BrowserModel: NSObject, ObservableObject {
 
         observations = [
             webView.observe(\.estimatedProgress, options: [.new]) { [weak self] view, _ in
-                DispatchQueue.main.async { self?.progress = view.estimatedProgress }
+                // KVO fires constantly while loading; only publish real
+                // movement so the browser UI doesn't re-render per tick.
+                let value = view.estimatedProgress
+                DispatchQueue.main.async {
+                    guard let self else { return }
+                    if value <= 0 || value >= 1
+                        || abs(value - self.progress) >= 0.01 {
+                        self.progress = value
+                    }
+                }
             },
             webView.observe(\.isLoading, options: [.new]) { [weak self] view, _ in
                 DispatchQueue.main.async { self?.isLoading = view.isLoading }
