@@ -229,7 +229,7 @@ enum ArchiveExtractor {
         try FileManager.default.createDirectory(
             at: destination.deletingLastPathComponent(),
             withIntermediateDirectories: true)
-        FileManager.default.createFile(atPath: destination.path, contents: nil)
+        FileManager.default.createFile(atPath: destination.path, contents: Data())
         let out = try FileHandle(forWritingTo: destination)
         defer { try? out.close() }
         var remaining = length
@@ -357,7 +357,7 @@ enum ZipExtractor {
                               control: ArchiveExtractControl) throws {
         try FileManager.default.createDirectory(
             at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
-        FileManager.default.createFile(atPath: target.path, contents: nil)
+        FileManager.default.createFile(atPath: target.path, contents: Data())
         let out = try FileHandle(forWritingTo: target)
         defer { try? out.close() }
         var written: Int64 = 0
@@ -779,7 +779,7 @@ enum IsoExtractor {
             try FileManager.default.createDirectory(
                 at: target.deletingLastPathComponent(),
                 withIntermediateDirectories: true)
-            FileManager.default.createFile(atPath: target.path, contents: nil)
+            FileManager.default.createFile(atPath: target.path, contents: Data())
             let out = try FileHandle(forWritingTo: target)
             for extent in file.extents {
                 try handle.seek(toOffset: UInt64(extent.extent * sectorSize))

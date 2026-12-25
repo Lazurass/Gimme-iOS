@@ -168,7 +168,7 @@ final class SegmentedDownload: NSObject, URLSessionDataDelegate {
             guard let self, !self.stopped else { return }
             do {
                 if !FileManager.default.fileExists(atPath: self.partialURL.path) {
-                    FileManager.default.createFile(atPath: self.partialURL.path, contents: nil)
+                    FileManager.default.createFile(atPath: self.partialURL.path, contents: Data())
                 }
                 let handle = try FileHandle(forWritingTo: self.partialURL)
                 // Preallocate (sparse) so segment writes land at final offsets.
