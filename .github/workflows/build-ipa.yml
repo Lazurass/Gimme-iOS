@@ -1,0 +1,66 @@
+name: Build unsigned IPA (no Mac needed)
+
+# GitHub's macOS runner is the Mac. It builds an UNSIGNED .ipa;
+# SideStore/AltStore re-signs it with your own Apple ID on install.
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "ios/**"
+      - ".github/workflows/build-ipa.yml"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-ipa-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        working-directory: ios
+        run: xcodegen generate
+
+      - name: Build (unsigned)
+        working-directory: ios
+        run: |
+          xcodebuild \
+            -project Gimme.xcodeproj \
+            -scheme Gimme \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+
+      - name: Package IPA
+        working-directory: ios
+        run: |
+          mkdir -p Payload
+          cp -R build/Build/Products/Release-iphoneos/Gimme.app Payload/
+          zip -qry Gimme-unsigned.ipa Payload
+          ls -lh Gimme-unsigned.ipa
+          unzip -l Gimme-unsigned.ipa | grep -E "PlugIns|GimmeShare" || true
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Gimme-unsigned-ipa
+          path: ios/Gimme-unsigned.ipa
+
+      - name: Publish IPA to Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "beta-${{ github.run_number }}" \
+            ios/Gimme-unsigned.ipa \
+            --prerelease \
+            --title "Gimme BETA (build ${{ github.run_number }})" \
+            --notes "Unsigned Gimme IPA. Sideload with SideStore/AltStore using your own Apple ID. Browse any site, tap Download, and the file keeps downloading in the background."
