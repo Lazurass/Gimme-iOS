@@ -1,0 +1,74 @@
+import SwiftUI
+import UIKit
+import UserNotifications
+
+final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
+    func application(_ application: UIApplication,
+                     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        UNUserNotificationCenter.current().delegate = self
+        // Touch the shared manager so the background session exists and can
+        // receive events even when iOS relaunches us just for a download.
+        _ = DownloadManager.shared
+        // Resume location keep-alive if it was left on (no prompt on launch).
+        _ = KeepAliveManager.shared
+        return true
+    }
+
+    func application(_ application: UIApplication,
+                     handleEventsForBackgroundURLSession identifier: String,
+                     completionHandler: @escaping () -> Void) {
+        DownloadManager.shared.backgroundCompletionHandler = completionHandler
+    }
+
+    func userNotificationCenter(_ center: UNUserNotificationCenter,
+                                willPresent notification: UNNotification,
+                                withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+        completionHandler([.banner, .sound, .badge])
+    }
+}
+
+@main
+struct GimmeApp: App {
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
+    @StateObject private var manager = DownloadManager.shared
+    @StateObject private var torrents = TorrentManager.shared
+    @AppStorage("gimmeAppearance") private var appearanceRaw = GimmeAppearance.liquidGlass.rawValue
+    @AppStorage("gimmeAppColor") private var appColorRaw = GimmeAppColor.purple.rawValue
+    @AppStorage("gimmeColorScheme") private var colorSchemeRaw = "system"
+
+    private var appearance: GimmeAppearance {
+        GimmeAppearance(rawValue: appearanceRaw) ?? .liquidGlass
+    }
+
+    private var accent: Color {
+        (GimmeAppColor(rawValue: appColorRaw) ?? .purple).color
+    }
+
+    /// Style picker = surface style; segmented control = color scheme.
+    /// Dark/Light styles force their scheme; Liquid Glass/Purple follow
+    /// the segmented choice (System = follow iOS).
+    private var effectiveColorScheme: ColorScheme? {
+        switch appearance {
+        case .dark: return .dark
+        case .light: return .light
+        case .liquidGlass, .purple:
+            switch colorSchemeRaw {
+            case "dark": return .dark
+            case "light": return .light
+            default: return nil
+            }
+        }
+    }
+
+    var body: some Scene {
+        WindowGroup {
+            ContentView()
+                .environmentObject(manager)
+                .environmentObject(torrents)
+                .environment(\.gimmeAccent, accent)
+                .environment(\.gimmeAppearance, appearance)
+                .preferredColorScheme(effectiveColorScheme)
+                .tint(accent)
+        }
+    }
+}

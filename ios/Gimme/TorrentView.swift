@@ -1,0 +1,379 @@
+import SwiftUI
+import UIKit
+import UniformTypeIdentifiers
+
+private enum TorrentMode: String, CaseIterable {
+    case eco = "Eco"
+    case smart = "Smart"
+    case turbo = "Turbo"
+    case adaptive = "Adaptive"
+
+    var caption: String {
+        switch self {
+        case .eco: return "Eco · 40 connection limit"
+        case .smart: return "Smart · 160 connection limit"
+        case .turbo: return "Turbo · 400 connection limit"
+        case .adaptive: return "Adaptive · auto connection limit"
+        }
+    }
+}
+
+struct TorrentView: View {
+    @EnvironmentObject private var torrents: TorrentManager
+    @Environment(\.gimmeAccent) private var accent
+    @AppStorage("gimmeTorrentMode") private var modeRaw = TorrentMode.smart.rawValue
+
+    @State private var magnetText = ""
+    @State private var showingImporter = false
+    @State private var message: String?
+
+    private var mode: TorrentMode {
+        TorrentMode(rawValue: modeRaw) ?? .smart
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                headerRow(headerCard)
+                headerRow(importButton)
+                headerRow(magnetBar)
+                headerRow(noteCard)
+                headerRow(downloadsCaption)
+
+                if torrents.records.isEmpty {
+                    headerRow(emptyCard)
+                }
+                ForEach(torrents.records) { record in
+                    TorrentRow(record: record,
+                               onToggle: { torrents.togglePaused(record) })
+                        .listRowSeparator(.hidden)
+                        .listRowBackground(Color.clear)
+                        .listRowInsets(EdgeInsets(top: 5, leading: 16, bottom: 5, trailing: 16))
+                        .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                            Button(role: .destructive) {
+                                torrents.delete(record)
+                            } label: {
+                                Label("Delete", systemImage: "trash")
+                            }
+                        }
+                        .contextMenu {
+                            Button {
+                                torrents.togglePaused(record)
+                            } label: {
+                                Label(record.state == .queued ? "Pause" : "Resume",
+                                      systemImage: record.state == .queued
+                                        ? "pause.circle" : "play.circle")
+                            }
+                            if let magnet = record.magnetURI {
+                                Button {
+                                    UIPasteboard.general.string = magnet
+                                } label: {
+                                    Label("Copy Magnet Link", systemImage: "doc.on.doc")
+                                }
+                            }
+                            Button(role: .destructive) {
+                                torrents.delete(record)
+                            } label: {
+                                Label("Delete", systemImage: "trash")
+                            }
+                        }
+                }
+            }
+            .listStyle(.plain)
+            .scrollContentBackground(.hidden)
+            .background(GimmeBackground())
+            .navigationTitle("Torrent")
+            .sheet(isPresented: $showingImporter) {
+                TorrentFilePicker { url in
+                    if let error = torrents.importTorrentFile(at: url) {
+                        message = error
+                    }
+                }
+                .ignoresSafeArea()
+            }
+            .alert("Gimme", isPresented: Binding(
+                get: { message != nil },
+                set: { if !$0 { message = nil } }
+            )) {
+                Button("OK", role: .cancel) { message = nil }
+            } message: {
+                Text(message ?? "")
+            }
+        }
+    }
+
+    private func headerRow<Content: View>(_ content: Content) -> some View {
+        content
+            .listRowSeparator(.hidden)
+            .listRowBackground(Color.clear)
+            .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
+            .selectionDisabled(true)
+    }
+
+    private var headerCard: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 12) {
+                Image(systemName: "globe")
+                    .font(.title3)
+                    .foregroundStyle(accent)
+                    .frame(width: 46, height: 46)
+                    .background(accent.opacity(0.16),
+                                in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("Torrent")
+                        .font(.title3.weight(.bold))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                    Text("BitTorrent downloads")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                }
+                Spacer(minLength: 8)
+            }
+            Picker("Mode", selection: $modeRaw) {
+                ForEach(TorrentMode.allCases, id: \.self) { option in
+                    Text(option.rawValue).tag(option.rawValue)
+                }
+            }
+            .pickerStyle(.segmented)
+            Text(mode.caption)
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+        }
+        .padding(18)
+        .gimmeGlass(cornerRadius: 28)
+    }
+
+    private var importButton: some View {
+        Button {
+            showingImporter = true
+        } label: {
+            HStack(spacing: 10) {
+                Image(systemName: "doc.badge.plus")
+                    .fixedSize()
+                Text("Import .torrent file")
+                    .fontWeight(.semibold)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+            }
+            .foregroundStyle(.white)
+            .frame(maxWidth: .infinity)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 16)
+            .gimmeGlass(cornerRadius: 24, tint: accent, interactive: true)
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var magnetBar: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "link")
+                .font(.body.weight(.semibold))
+                .foregroundStyle(accent)
+            TextField("Paste magnet link", text: $magnetText)
+                .lineLimit(1)
+                .frame(maxWidth: .infinity)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .submitLabel(.go)
+                .onSubmit { addMagnet() }
+            Button {
+                addMagnet()
+            } label: {
+                Image(systemName: "arrow.down")
+                    .font(.body.weight(.bold))
+                    .foregroundStyle(.white)
+                    .frame(width: 44, height: 44)
+                    .background(accent, in: Circle())
+            }
+            .buttonStyle(.plain)
+            .fixedSize()
+            .layoutPriority(1)
+            .accessibilityLabel("Add magnet link")
+            .disabled(magnetText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            .opacity(magnetText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 0.4 : 1)
+        }
+        .padding(.leading, 16)
+        .padding(.trailing, 6)
+        .padding(.vertical, 6)
+        .gimmeGlass(cornerRadius: 28)
+    }
+
+    private func addMagnet() {
+        let text = magnetText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
+        if torrents.addMagnet(text) {
+            magnetText = ""
+        } else {
+            message = "That magnet link doesn't look valid. It should start with magnet:?xt=urn:btih:"
+        }
+    }
+
+    private var noteCard: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Torrents share pieces with peers during download and stop on completion. iOS can suspend the engine in the background.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+            Text("Torrent engine lands in the next build — magnets and .torrent files queue up here now.")
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(accent)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(16)
+        .gimmeGlass(cornerRadius: 24)
+    }
+
+    private var downloadsCaption: some View {
+        HStack {
+            Text("DOWNLOADS")
+                .font(.subheadline.weight(.semibold))
+                .kerning(1.5)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+            Spacer(minLength: 8)
+            Text("\(torrents.records.count)")
+                .font(.subheadline.weight(.bold))
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
+                .layoutPriority(1)
+        }
+        .padding(.top, 6)
+    }
+
+    private var emptyCard: some View {
+        VStack(spacing: 10) {
+            Image(systemName: "tray")
+                .font(.system(size: 44))
+                .foregroundStyle(accent)
+            Text("No torrents yet")
+                .font(.headline)
+                .multilineTextAlignment(.center)
+            Text("Import a .torrent file or paste a magnet link.")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 34)
+        .padding(.horizontal, 20)
+        .gimmeGlass(cornerRadius: 28)
+    }
+}
+
+private struct TorrentRow: View {
+    let record: TorrentRecord
+    let onToggle: () -> Void
+    @Environment(\.gimmeAccent) private var accent
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: record.source == "magnet" ? "link.circle" : "doc.circle")
+                .font(.title2)
+                .foregroundStyle(.secondary)
+                .frame(width: 32)
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text(record.name)
+                    .font(.subheadline.weight(.medium))
+                    .lineLimit(2)
+                    .truncationMode(.middle)
+                Text(detailText)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .minimumScaleFactor(0.8)
+            }
+
+            Spacer(minLength: 4)
+
+            Text(record.state.label)
+                .font(.caption.weight(.bold))
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
+                .layoutPriority(1)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5)
+                .background(accent.opacity(0.16), in: Capsule())
+                .foregroundStyle(accent)
+
+            Button(action: onToggle) {
+                Image(systemName: record.state == .queued
+                      ? "pause.circle.fill" : "play.circle.fill")
+                    .font(.title2)
+                    .foregroundStyle(accent)
+            }
+            .buttonStyle(.plain)
+            .fixedSize()
+            .layoutPriority(1)
+            .accessibilityLabel(record.state == .queued ? "Pause" : "Resume")
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .gimmeGlass(cornerRadius: 20)
+    }
+
+    private var detailText: String {
+        var parts: [String] = []
+        if record.totalSize > 0 {
+            parts.append(Format.bytes(record.totalSize))
+        }
+        if record.fileCount > 0 {
+            parts.append(record.fileCount == 1 ? "1 file" : "\(record.fileCount) files")
+        }
+        parts.append(record.source == "magnet" ? "Magnet" : ".torrent file")
+        parts.append("Engine pending")
+        return parts.joined(separator: " · ")
+    }
+}
+
+// MARK: - .torrent document picker
+
+private struct TorrentFilePicker: UIViewControllerRepresentable {
+    let onPick: (URL) -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(onPick: onPick, dismiss: { dismiss() })
+    }
+
+    func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
+        let torrentType = UTType(filenameExtension: "torrent") ?? .data
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [torrentType],
+                                                    asCopy: true)
+        picker.delegate = context.coordinator
+        picker.allowsMultipleSelection = false
+        return picker
+    }
+
+    func updateUIViewController(_ controller: UIDocumentPickerViewController,
+                                context: Context) {}
+
+    final class Coordinator: NSObject, UIDocumentPickerDelegate {
+        let onPick: (URL) -> Void
+        let dismiss: () -> Void
+
+        init(onPick: @escaping (URL) -> Void, dismiss: @escaping () -> Void) {
+            self.onPick = onPick
+            self.dismiss = dismiss
+        }
+
+        func documentPicker(_ controller: UIDocumentPickerViewController,
+                            didPickDocumentsAt urls: [URL]) {
+            if let url = urls.first {
+                onPick(url)
+            }
+            dismiss()
+        }
+
+        func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+            dismiss()
+        }
+    }
+}

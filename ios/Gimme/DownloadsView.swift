@@ -1,0 +1,881 @@
+import SwiftUI
+import AVKit
+import UIKit
+
+private enum DownloadSort: String, CaseIterable {
+    case newest = "Newest"
+    case name = "Name"
+    case size = "Size"
+}
+
+private enum TransferFilter: String, CaseIterable {
+    case all = "All"
+    case active = "Active"
+    case completed = "Completed"
+    case paused = "Paused"
+    case failed = "Failed"
+
+    func matches(_ record: DownloadRecord) -> Bool {
+        switch self {
+        case .all: return true
+        case .active: return record.isActive
+        case .completed: return record.state == .completed
+        case .paused: return record.state == .paused
+        case .failed: return record.state == .failed
+        }
+    }
+}
+
+struct DownloadsView: View {
+    @Environment(\.gimmeAccent) private var accent
+    @EnvironmentObject private var manager: DownloadManager
+    @EnvironmentObject private var torrents: TorrentManager
+    @AppStorage("gimmeThreads") private var threads = 4
+
+    @State private var urlText = ""
+    @State private var searchText = ""
+    @State private var sort: DownloadSort = .newest
+    @State private var filter: TransferFilter = .all
+    @State private var selection: Set<UUID> = []
+    @State private var shareItem: ShareItem?
+    @State private var previewRecord: DownloadRecord?
+    @State private var playerRecord: DownloadRecord?
+    @State private var renamingRecord: DownloadRecord?
+    @State private var renameText = ""
+    @State private var inputError: String?
+    @State private var infoMessage: String?
+    @Environment(\.editMode) private var editMode
+
+    private var isEditing: Bool { editMode?.wrappedValue.isEditing == true }
+
+    private var visibleRecords: [DownloadRecord] {
+        var list = manager.records.filter { filter.matches($0) }
+        if !searchText.isEmpty {
+            list = list.filter {
+                $0.filename.localizedCaseInsensitiveContains(searchText)
+                    || $0.urlString.localizedCaseInsensitiveContains(searchText)
+            }
+        }
+        switch sort {
+        case .newest:
+            list.sort { $0.createdAt > $1.createdAt }
+        case .name:
+            list.sort { $0.filename.localizedCaseInsensitiveCompare($1.filename) == .orderedAscending }
+        case .size:
+            list.sort { max($0.totalBytes, $0.bytesDownloaded) > max($1.totalBytes, $1.bytesDownloaded) }
+        }
+        return list
+    }
+
+    var body: some View {
+        NavigationStack {
+            List(selection: $selection) {
+                headerRow(pasteBar)
+                headerRow(storageCard)
+                headerRow(speedCard)
+                headerRow(compactStatsRow)
+                headerRow(transfersHeader)
+                headerRow(filterChips)
+
+                if visibleRecords.isEmpty {
+                    headerRow(emptyCard)
+                }
+                ForEach(visibleRecords) { record in
+                    DownloadRow(
+                        record: record,
+                        speed: manager.speeds[record.id] ?? 0,
+                        isEditing: isEditing,
+                        onOpen: { open(record) },
+                        onPause: { manager.pause(record) },
+                        onResume: { manager.resume(record) },
+                        onRetry: { manager.retry(record) },
+                        onShare: {
+                            if let url = manager.fileURL(for: record) {
+                                manager.beginAccessForFile()
+                                shareItem = ShareItem(url: url)
+                            }
+                        }
+                    )
+                    .tag(record.id)
+                    .listRowSeparator(.hidden)
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets(top: 5, leading: 16, bottom: 5, trailing: 16))
+                    .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                        Button(role: .destructive) {
+                            manager.delete(record)
+                        } label: {
+                            Label("Delete", systemImage: "trash")
+                        }
+                    }
+                    .contextMenu {
+                        if record.state == .completed {
+                            Button {
+                                open(record)
+                            } label: {
+                                Label("Open", systemImage: "play.circle")
+                            }
+                            Button {
+                                if let url = manager.fileURL(for: record) {
+                                    manager.beginAccessForFile()
+                                    shareItem = ShareItem(url: url)
+                                }
+                            } label: {
+                                Label("Share", systemImage: "square.and.arrow.up")
+                            }
+                            Button {
+                                renameText = record.filename
+                                renamingRecord = record
+                            } label: {
+                                Label("Rename", systemImage: "pencil")
+                            }
+                        }
+                        Button {
+                            UIPasteboard.general.string = record.urlString
+                        } label: {
+                            Label("Copy Link", systemImage: "doc.on.doc")
+                        }
+                        Button(role: .destructive) {
+                            manager.delete(record)
+                        } label: {
+                            Label("Delete", systemImage: "trash")
+                        }
+                    }
+                }
+
+                headerRow(footerLine)
+            }
+            .listStyle(.plain)
+            .scrollContentBackground(.hidden)
+            .searchable(text: $searchText, prompt: "Search downloads")
+            .background(GimmeBackground())
+            .navigationTitle("Downloads")
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    EditButton()
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Picker("Sort", selection: $sort) {
+                            ForEach(DownloadSort.allCases, id: \.self) { option in
+                                Text(option.rawValue).tag(option)
+                            }
+                        }
+                        Divider()
+                        Button {
+                            selection = Set(manager.records.filter { $0.state == .completed }.map { $0.id })
+                            editMode?.wrappedValue = .active
+                        } label: {
+                            Label("Select All Completed", systemImage: "checkmark.circle")
+                        }
+                        Button(role: .destructive) {
+                            manager.clearCompleted()
+                        } label: {
+                            Label("Clear Completed", systemImage: "trash")
+                        }
+                        .disabled(!manager.records.contains { $0.state == .completed })
+                    } label: {
+                        Image(systemName: "ellipsis.circle")
+                    }
+                }
+                if isEditing {
+                    ToolbarItem(placement: .bottomBar) {
+                        Button(role: .destructive) {
+                            for record in manager.records where selection.contains(record.id) {
+                                manager.delete(record)
+                            }
+                            selection = []
+                            editMode?.wrappedValue = .inactive
+                        } label: {
+                            Text(selection.isEmpty ? "Delete" : "Delete (\(selection.count))")
+                        }
+                        .disabled(selection.isEmpty)
+                    }
+                }
+            }
+            .sheet(item: $shareItem) { item in
+                ShareSheet(url: item.url)
+            }
+            .sheet(item: $previewRecord) { record in
+                if let url = manager.fileURL(for: record) {
+                    QuickLookPreview(url: url)
+                        .ignoresSafeArea()
+                }
+            }
+            .sheet(item: $playerRecord) { record in
+                if let url = manager.fileURL(for: record) {
+                    PlayerSheet(url: url, title: record.filename)
+                }
+            }
+            .alert("Rename", isPresented: Binding(
+                get: { renamingRecord != nil },
+                set: { if !$0 { renamingRecord = nil } }
+            )) {
+                TextField("Filename", text: $renameText)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                Button("Cancel", role: .cancel) { renamingRecord = nil }
+                Button("Rename") {
+                    if let record = renamingRecord {
+                        _ = manager.rename(record, to: renameText)
+                    }
+                    renamingRecord = nil
+                }
+            } message: {
+                Text("Keep the file extension so other apps can open it.")
+            }
+            .alert("Gimme", isPresented: Binding(
+                get: { inputError != nil },
+                set: { if !$0 { inputError = nil } }
+            )) {
+                Button("OK", role: .cancel) { inputError = nil }
+            } message: {
+                Text(inputError ?? "")
+            }
+            .alert("Gimme", isPresented: Binding(
+                get: { infoMessage != nil },
+                set: { if !$0 { infoMessage = nil } }
+            )) {
+                Button("OK", role: .cancel) { infoMessage = nil }
+            } message: {
+                Text(infoMessage ?? "")
+            }
+        }
+    }
+
+    /// Full-width, non-selectable header content inside the List so the
+    /// whole tab scrolls as one page.
+    private func headerRow<Content: View>(_ content: Content) -> some View {
+        content
+            .listRowSeparator(.hidden)
+            .listRowBackground(Color.clear)
+            .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
+            .selectionDisabled(true)
+    }
+
+    // MARK: - Paste bar
+
+    private var pasteBar: some View {
+        HStack(spacing: 10) {
+            Button {
+                if let pasted = UIPasteboard.general.string {
+                    urlText = pasted.trimmingCharacters(in: .whitespacesAndNewlines)
+                } else {
+                    inputError = "Nothing on the clipboard to paste."
+                }
+            } label: {
+                Image(systemName: "link")
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(accent)
+            }
+            .buttonStyle(.plain)
+            .frame(width: 28, height: 44)
+            .accessibilityLabel("Paste from clipboard")
+
+            TextField("Paste a direct link", text: $urlText)
+                .lineLimit(1)
+                .frame(maxWidth: .infinity)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .keyboardType(.URL)
+                .submitLabel(.go)
+                .onSubmit { startFromTextField() }
+
+            Button {
+                startFromTextField()
+            } label: {
+                Image(systemName: "arrow.down")
+                    .font(.body.weight(.bold))
+                    .foregroundStyle(.white)
+                    .frame(width: 44, height: 44)
+                    .background(accent, in: Circle())
+            }
+            .buttonStyle(.plain)
+            .fixedSize()
+            .layoutPriority(1)
+            .accessibilityLabel("Download")
+            .disabled(urlText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            .opacity(urlText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 0.4 : 1)
+        }
+        .padding(.leading, 16)
+        .padding(.trailing, 6)
+        .padding(.vertical, 6)
+        .gimmeGlass(cornerRadius: 28)
+    }
+
+    // MARK: - Stats cards
+
+    private var completedCount: Int {
+        manager.records.filter { $0.state == .completed }.count
+    }
+    private var failedCount: Int {
+        manager.records.filter { $0.state == .failed }.count
+    }
+    private var totalSpeed: Double {
+        manager.speeds.values.reduce(0, +)
+    }
+    /// Bytes still to fetch across active/queued downloads with known totals.
+    private var remainingBytes: Int64 {
+        manager.records
+            .filter { $0.isActive && $0.totalBytes > 0 }
+            .reduce(0) { $0 + max(0, $1.totalBytes - $1.bytesDownloaded) }
+    }
+    private var overallProgress: Double {
+        let known = manager.records.filter { $0.isActive && $0.totalBytes > 0 }
+        let total = known.reduce(Int64(0)) { $0 + $1.totalBytes }
+        guard total > 0 else { return 0 }
+        let done = known.reduce(Int64(0)) { $0 + min($1.bytesDownloaded, $1.totalBytes) }
+        return min(1, Double(done) / Double(total))
+    }
+
+    private var storageCard: some View {
+        let free = manager.freeSpace()
+        let remaining = remainingBytes
+        let notEnough = remaining > free
+        return VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 12) {
+                Image(systemName: "internaldrive.fill")
+                    .font(.title3)
+                    .foregroundStyle(accent)
+                    .frame(width: 46, height: 46)
+                    .background(accent.opacity(0.16),
+                                in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("Storage")
+                        .font(.title3.weight(.bold))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                    Text("Available space")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                }
+                Spacer(minLength: 8)
+                Text(Format.gigabytes(free))
+                    .font(.title2.weight(.bold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+                    .layoutPriority(1)
+            }
+            HStack(spacing: 10) {
+                innerTile(icon: "arrow.down", iconColor: accent,
+                          label: "Remaining", value: Format.bytesOrZero(remaining))
+                innerTile(icon: "square.3.layers.3d", iconColor: accent,
+                          label: "In Gimme",
+                          value: Format.bytesOrZero(manager.downloadsFolderSize()))
+            }
+            Text(notEnough
+                 ? "Not enough space for queued downloads"
+                 : "Space checked before every download.")
+                .font(.footnote)
+                .foregroundStyle(notEnough ? Color.orange : Color.secondary)
+        }
+        .padding(18)
+        .gimmeGlass(cornerRadius: 28)
+    }
+
+    private var speedCard: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 8) {
+                Image(systemName: "waveform")
+                    .foregroundStyle(accent)
+                Text("TOTAL SPEED")
+                    .font(.subheadline.weight(.semibold))
+                    .kerning(1.5)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                Spacer(minLength: 8)
+                HStack(spacing: 6) {
+                    Circle()
+                        .fill(accent)
+                        .frame(width: 7, height: 7)
+                    Text(threads == 0 ? "AUTO" : "\(threads) THREADS")
+                        .font(.caption.weight(.bold))
+                        .kerning(0.8)
+                        .lineLimit(1)
+                }
+                .fixedSize(horizontal: true, vertical: false)
+                .layoutPriority(1)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 7)
+                .gimmeGlassCapsule()
+            }
+            HStack(alignment: .center) {
+                Text(Format.speedOrZero(totalSpeed))
+                    .font(.system(size: 40, weight: .bold, design: .rounded))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+                    .layoutPriority(1)
+                Spacer(minLength: 8)
+                Image(systemName: "gauge.with.needle")
+                    .font(.system(size: 38))
+                    .foregroundStyle(accent)
+                    .fixedSize()
+            }
+            GeometryReader { geometry in
+                ZStack(alignment: .leading) {
+                    Capsule()
+                        .fill(Color.primary.opacity(0.12))
+                    Capsule()
+                        .fill(accent)
+                        .frame(width: geometry.size.width * CGFloat(overallProgress))
+                }
+            }
+            .frame(height: 4)
+            HStack(spacing: 10) {
+                innerTile(icon: "arrow.down.circle.fill", iconColor: .green,
+                          label: "Active", value: "\(manager.activeCount)")
+                innerTile(icon: "checkmark.circle.fill", iconColor: accent,
+                          label: "Completed", value: "\(completedCount)")
+                innerTile(icon: "doc.fill", iconColor: .secondary,
+                          label: "Files", value: "\(manager.records.count)")
+            }
+        }
+        .padding(18)
+        .gimmeGlass(cornerRadius: 28)
+    }
+
+    private func innerTile(icon: String, iconColor: Color,
+                           label: String, value: String) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: icon)
+                .font(.subheadline)
+                .foregroundStyle(iconColor)
+                .fixedSize()
+            VStack(alignment: .leading, spacing: 1) {
+                Text(label)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .minimumScaleFactor(0.7)
+                Text(value)
+                    .font(.subheadline.weight(.semibold))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .minimumScaleFactor(0.6)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.primary.opacity(0.06),
+                    in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+    }
+
+    /// Failed + all-time + 7-day chart, kept compact under the big cards.
+    private var compactStatsRow: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 10) {
+                statChip(icon: "exclamationmark.circle.fill",
+                         value: "\(failedCount)", label: "Failed")
+                statChip(icon: "arrow.down.circle.fill",
+                         value: Format.bytes(manager.totalDownloadedBytes),
+                         label: "All-time")
+                weekChart
+            }
+            .padding(.vertical, 2)
+        }
+    }
+
+    private func statChip(icon: String, value: String, label: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 4) {
+                Image(systemName: icon)
+                    .font(.caption)
+                    .foregroundStyle(accent)
+                Text(label)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            Text(value)
+                .font(.subheadline.weight(.semibold))
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 9)
+        .fixedSize(horizontal: true, vertical: false)
+        .gimmeGlass(cornerRadius: 16)
+    }
+
+    /// Completions per day for the last 7 days, oldest first.
+    private var lastSevenDays: [(label: String, count: Int)] {
+        let calendar = Calendar.current
+        let today = calendar.startOfDay(for: Date())
+        let letters = ["S", "M", "T", "W", "T", "F", "S"]
+        return (0..<7).reversed().map { offset in
+            let day = calendar.date(byAdding: .day, value: -offset, to: today) ?? today
+            let count = manager.records.filter { record in
+                guard let completedAt = record.completedAt else { return false }
+                return calendar.isDate(completedAt, inSameDayAs: day)
+            }.count
+            let weekday = calendar.component(.weekday, from: day)
+            return (label: letters[(weekday - 1) % 7], count: count)
+        }
+    }
+
+    private var weekChart: some View {
+        let days = lastSevenDays
+        let maxCount = max(1, days.map { $0.count }.max() ?? 1)
+        return VStack(alignment: .leading, spacing: 4) {
+            Text("Last 7 days")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            HStack(alignment: .bottom, spacing: 5) {
+                ForEach(Array(days.enumerated()), id: \.offset) { index, day in
+                    VStack(spacing: 2) {
+                        RoundedRectangle(cornerRadius: 3)
+                            .fill(accent.opacity(index == days.count - 1 ? 1 : 0.45))
+                            .frame(width: 12,
+                                   height: max(3, 26 * CGFloat(day.count) / CGFloat(maxCount)))
+                        Text(day.label)
+                            .font(.system(size: 9))
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 9)
+        .fixedSize(horizontal: true, vertical: false)
+        .gimmeGlass(cornerRadius: 16)
+    }
+
+    // MARK: - Transfers header / filters / empty / footer
+
+    private var transfersHeader: some View {
+        HStack(alignment: .center) {
+            VStack(alignment: .leading, spacing: 1) {
+                Text("Transfers")
+                    .font(.title2.weight(.bold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                Text("Your recent activity")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+            }
+            Spacer(minLength: 8)
+            Button {
+                openDownloadFolderInFiles()
+            } label: {
+                Image(systemName: "folder.fill")
+                    .font(.body)
+                    .foregroundStyle(accent)
+                    .frame(width: 44, height: 44)
+                    .gimmeGlassCircle()
+            }
+            .buttonStyle(.plain)
+            .fixedSize()
+            .layoutPriority(1)
+            .accessibilityLabel("Open download folder in Files")
+        }
+    }
+
+    private func openDownloadFolderInFiles() {
+        let folder = manager.currentDownloadFolderURL()
+        // shareddocuments:// opens the Files app at a folder path.
+        guard let url = URL(string: "shareddocuments://" + folder.path) else {
+            inputError = "Couldn't open the Files app."
+            return
+        }
+        UIApplication.shared.open(url) { success in
+            if !success {
+                DispatchQueue.main.async {
+                    inputError = "Couldn't open the Files app. Your files are in \(manager.savedInText)."
+                }
+            }
+        }
+    }
+
+    private var filterChips: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(TransferFilter.allCases, id: \.self) { option in
+                    let count = manager.records.filter { option.matches($0) }.count
+                    Button {
+                        filter = option
+                    } label: {
+                        HStack(spacing: 7) {
+                            Text(option.rawValue)
+                                .font(.subheadline.weight(.semibold))
+                                .lineLimit(1)
+                            Text("\(count)")
+                                .lineLimit(1)
+                                .font(.caption.weight(.bold))
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 2)
+                                .background(
+                                    filter == option
+                                        ? Color.white.opacity(0.25)
+                                        : Color.primary.opacity(0.10),
+                                    in: Capsule()
+                                )
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 9)
+                        .foregroundStyle(filter == option ? Color.white : Color.primary)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .gimmeGlassCapsule(tint: filter == option ? accent : nil,
+                                           interactive: true)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.vertical, 2)
+        }
+    }
+
+    private var emptyCard: some View {
+        VStack(spacing: 10) {
+            Image(systemName: "arrow.down.doc.fill")
+                .font(.system(size: 44))
+                .foregroundStyle(accent)
+            Text(emptyTitle)
+                .font(.headline)
+                .multilineTextAlignment(.center)
+            Text(emptySubtitle)
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 34)
+        .padding(.horizontal, 20)
+        .gimmeGlass(cornerRadius: 28)
+    }
+
+    private var emptyTitle: String {
+        if !searchText.isEmpty { return "Nothing matches" }
+        switch filter {
+        case .all: return "Your next download starts here"
+        case .active: return "No active downloads"
+        case .completed: return "No completed downloads"
+        case .paused: return "No paused downloads"
+        case .failed: return "No failed downloads"
+        }
+    }
+
+    private var emptySubtitle: String {
+        if !searchText.isEmpty { return "Try a different search." }
+        return filter == .all
+            ? "Paste a link or browse the web to download."
+            : "Downloads in this state will show up here."
+    }
+
+    private var footerLine: some View {
+        HStack(spacing: 7) {
+            Image(systemName: "folder")
+                .fixedSize()
+            Text(manager.savedInText)
+                .lineLimit(1)
+                .truncationMode(.middle)
+            Spacer(minLength: 0)
+        }
+        .font(.footnote)
+        .foregroundStyle(.secondary)
+        .padding(.top, 4)
+        .padding(.bottom, 10)
+    }
+
+    // MARK: - Actions
+
+    private func startFromTextField() {
+        let text = urlText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
+        if text.lowercased().hasPrefix("magnet:") {
+            if torrents.addMagnet(text) {
+                urlText = ""
+                infoMessage = "Magnet added to the Torrent tab."
+            } else {
+                inputError = "That magnet link doesn't look valid."
+            }
+            return
+        }
+        var candidate = text
+        if !candidate.lowercased().hasPrefix("http://")
+            && !candidate.lowercased().hasPrefix("https://") {
+            candidate = "https://" + candidate
+        }
+        guard let url = URL(string: candidate),
+              let scheme = url.scheme?.lowercased(),
+              scheme == "http" || scheme == "https",
+              url.host != nil else {
+            inputError = "That doesn't look like a valid http/https link."
+            return
+        }
+        if manager.addDownload(url: url) {
+            urlText = ""
+        } else {
+            inputError = "Only http/https links can be downloaded."
+        }
+    }
+
+    private func open(_ record: DownloadRecord) {
+        guard record.state == .completed, manager.fileURL(for: record) != nil else { return }
+        manager.beginAccessForFile()
+        switch FileKind.of(filename: record.filename) {
+        case .video, .audio:
+            playerRecord = record
+        case .image, .other:
+            previewRecord = record
+        }
+    }
+}
+
+// MARK: - Row
+
+private struct DownloadRow: View {
+    @Environment(\.gimmeAccent) private var accent
+    let record: DownloadRecord
+    let speed: Double
+    let isEditing: Bool
+    let onOpen: () -> Void
+    let onPause: () -> Void
+    let onResume: () -> Void
+    let onRetry: () -> Void
+    let onShare: () -> Void
+
+    var body: some View {
+        Group {
+            if isEditing {
+                rowContent
+            } else {
+                rowContent.onTapGesture {
+                    if record.state == .completed {
+                        onOpen()
+                    }
+                }
+            }
+        }
+    }
+
+    private var rowContent: some View {
+        HStack(spacing: 12) {
+            Image(systemName: FileKind.of(filename: record.filename).systemImage)
+                .font(.title2)
+                .foregroundStyle(.secondary)
+                .frame(width: 32)
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text(record.filename)
+                    .font(.subheadline.weight(.medium))
+                    .lineLimit(2)
+                    .truncationMode(.middle)
+                statusLine
+                if record.state == .downloading || record.state == .queued || record.state == .paused {
+                    if let progress = record.progress {
+                        ProgressView(value: progress)
+                            .tint(accent)
+                    } else if record.state == .downloading {
+                        ProgressView()
+                            .controlSize(.small)
+                            .tint(accent)
+                    }
+                }
+                if let error = record.errorMessage, record.state == .failed {
+                    Text(error)
+                        .font(.caption)
+                        .foregroundStyle(.red)
+                        .lineLimit(2)
+                }
+            }
+
+            Spacer(minLength: 4)
+
+            if !isEditing {
+                actionButtons
+                    .fixedSize()
+                    .layoutPriority(1)
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .gimmeGlass(cornerRadius: 20)
+        .contentShape(Rectangle())
+    }
+
+    private var statusLine: some View {
+        Text(statusText)
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+            .truncationMode(.tail)
+            .minimumScaleFactor(0.8)
+    }
+
+    private var statusText: String {
+        switch record.state {
+        case .completed:
+            let size = record.totalBytes > 0 ? record.totalBytes : record.bytesDownloaded
+            return "Done · \(Format.bytes(size))"
+        case .downloading:
+            var parts: [String] = []
+            if record.totalBytes > 0 {
+                let percent = Int((record.progress ?? 0) * 100)
+                parts.append("\(percent)%")
+                parts.append("\(Format.bytes(record.bytesDownloaded)) of \(Format.bytes(record.totalBytes))")
+            } else {
+                parts.append("\(Format.bytes(record.bytesDownloaded)) downloaded")
+            }
+            let speedText = Format.speed(speed)
+            if !speedText.isEmpty { parts.append(speedText) }
+            return parts.joined(separator: " · ")
+        case .queued:
+            return "Queued"
+        case .paused:
+            if record.totalBytes > 0 {
+                let percent = Int((record.progress ?? 0) * 100)
+                return "Paused · \(percent)% · \(Format.bytes(record.bytesDownloaded)) of \(Format.bytes(record.totalBytes))"
+            }
+            return "Paused · \(Format.bytes(record.bytesDownloaded)) downloaded"
+        case .failed:
+            return "Failed"
+        }
+    }
+
+    @ViewBuilder
+    private var actionButtons: some View {
+        HStack(spacing: 14) {
+            switch record.state {
+            case .downloading, .queued:
+                Button(action: onPause) {
+                    Image(systemName: "pause.circle.fill")
+                        .font(.title2)
+                        .foregroundStyle(accent)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Pause")
+            case .paused:
+                Button(action: onResume) {
+                    Image(systemName: "play.circle.fill")
+                        .font(.title2)
+                        .foregroundStyle(accent)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Resume")
+            case .failed:
+                Button(action: onRetry) {
+                    Image(systemName: "arrow.clockwise.circle.fill")
+                        .font(.title2)
+                        .foregroundStyle(accent)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Retry")
+            case .completed:
+                Button(action: onShare) {
+                    Image(systemName: "square.and.arrow.up")
+                        .font(.title3)
+                        .foregroundStyle(accent)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Share")
+            }
+        }
+    }
+}
+
