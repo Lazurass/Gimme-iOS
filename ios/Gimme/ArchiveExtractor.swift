@@ -967,12 +967,21 @@ enum RarExtractor {
             }
         }
         try control.check()
-        do {
-            try rar.extractFiles(to: destination.path, overwrite: true) { fileInfo, percentComplete in
-                progress(Double(percentComplete) / 100.0,
-                         "RAR · \(fileInfo.filename)")
-                return !control.cancelled
+        // Current UnrarKit reports via NSProgress (the progress-block
+        // variant is deprecated and its block returns Void, not Bool).
+        let nsProgress = Progress(totalUnitCount: 100)
+        rar.progress = nsProgress
+        let observation = nsProgress.observe(\.fractionCompleted) { observed, _ in
+            if control.cancelled {
+                observed.cancel()
+            } else {
+                progress(observed.fractionCompleted,
+                         "RAR · \(archive.lastPathComponent)")
             }
+        }
+        defer { observation.invalidate() }
+        do {
+            try rar.extractFiles(to: destination.path, overwrite: true)
         } catch {
             if control.cancelled { throw ArchiveError.cancelled }
             throw ArchiveError.corrupt("UnRAR extraction failed — the archive may be password-protected or damaged (\(error.localizedDescription))")

@@ -336,7 +336,7 @@ final class SegmentedDownload: NSObject, URLSessionDataDelegate {
         var segment = state.segments[index]
         let remaining = segment.length - segment.downloaded
         guard remaining > 0 else { return }
-        let chunk = data.count > remaining ? data.prefix(Int(remaining)) : data
+        let chunk = Int64(data.count) > remaining ? data.prefix(Int(remaining)) : data
         do {
             try fileHandle.seek(toOffset: UInt64(segment.nextOffset))
             try fileHandle.write(contentsOf: chunk)

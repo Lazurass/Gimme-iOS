@@ -86,108 +86,7 @@ struct DownloadsView: View {
                     headerRow(emptyCard)
                 }
                 ForEach(visibleRecords) { record in
-                    DownloadRow(
-                        record: record,
-                        speed: manager.speeds[record.id] ?? 0,
-                        isEditing: isEditing,
-                        onOpen: { open(record) },
-                        onPause: { manager.pause(record) },
-                        onResume: { record.state == .scheduled ? manager.startNow(record) : manager.resume(record) },
-                        onRetry: { manager.retry(record) },
-                        onShare: {
-                            if let url = manager.fileURL(for: record) {
-                                manager.beginAccessForFile()
-                                shareItem = ShareItem(url: url)
-                            }
-                        }
-                    )
-                    .tag(record.id)
-                    .listRowSeparator(.hidden)
-                    .listRowBackground(Color.clear)
-                    .listRowInsets(EdgeInsets(top: 5, leading: 16, bottom: 5, trailing: 16))
-                    .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                        Button(role: .destructive) {
-                            manager.delete(record)
-                        } label: {
-                            Label("Delete", systemImage: "trash")
-                        }
-                    }
-                    .contextMenu {
-                        if record.state == .completed {
-                            Button {
-                                open(record)
-                            } label: {
-                                Label("Open", systemImage: "play.circle")
-                            }
-                            Button {
-                                if let url = manager.fileURL(for: record) {
-                                    manager.beginAccessForFile()
-                                    shareItem = ShareItem(url: url)
-                                }
-                            } label: {
-                                Label("Share", systemImage: "square.and.arrow.up")
-                            }
-                            Button {
-                                renameText = record.filename
-                                renamingRecord = record
-                            } label: {
-                                Label("Rename", systemImage: "pencil")
-                            }
-                            if ArchiveFormat.isArchive(filename: record.filename) {
-                                Button {
-                                    extractRecord = record
-                                } label: {
-                                    Label("Extract", systemImage: "archivebox")
-                                }
-                            }
-                            if record.filename.lowercased().hasSuffix(".pdf") {
-                                Button {
-                                    pdfRecord = record
-                                } label: {
-                                    Label("PDF Tools", systemImage: "doc.richtext")
-                                }
-                            }
-                            if FileKind.of(filename: record.filename) == .video {
-                                Button {
-                                    audioRecord = record
-                                } label: {
-                                    Label("Extract Audio (.m4a)", systemImage: "waveform")
-                                }
-                            }
-                            Button {
-                                checksumRecord = record
-                            } label: {
-                                Label("Verify Checksum", systemImage: "checkmark.shield")
-                            }
-                            Button {
-                                _ = manager.cleanName(record)
-                            } label: {
-                                Label("Clean Name", systemImage: "sparkles")
-                            }
-                            Button {
-                                _ = manager.lockRecord(record)
-                            } label: {
-                                Label("Lock File", systemImage: "lock")
-                            }
-                        }
-                        if record.state == .scheduled || record.state == .paused {
-                            Button {
-                                manager.startNow(record)
-                            } label: {
-                                Label("Start Now", systemImage: "play.circle")
-                            }
-                        }
-                        Button {
-                            UIPasteboard.general.string = record.urlString
-                        } label: {
-                            Label("Copy Link", systemImage: "doc.on.doc")
-                        }
-                        Button(role: .destructive) {
-                            manager.delete(record)
-                        } label: {
-                            Label("Delete", systemImage: "trash")
-                        }
-                    }
+                    downloadRow(record)
                 }
 
                 headerRow(footerLine)
@@ -326,6 +225,113 @@ struct DownloadsView: View {
                 Button("OK", role: .cancel) { infoMessage = nil }
             } message: {
                 Text(infoMessage ?? "")
+            }
+        }
+    }
+
+    /// One transfer row + its swipe/context actions, extracted from
+    /// `body` to keep the List expression type-checkable.
+    private func downloadRow(_ record: DownloadRecord) -> some View {
+        DownloadRow(
+            record: record,
+            speed: manager.speeds[record.id] ?? 0,
+            isEditing: isEditing,
+            onOpen: { open(record) },
+            onPause: { manager.pause(record) },
+            onResume: { record.state == .scheduled ? manager.startNow(record) : manager.resume(record) },
+            onRetry: { manager.retry(record) },
+            onShare: {
+                if let url = manager.fileURL(for: record) {
+                    manager.beginAccessForFile()
+                    shareItem = ShareItem(url: url)
+                }
+            }
+        )
+        .tag(record.id)
+        .listRowSeparator(.hidden)
+        .listRowBackground(Color.clear)
+        .listRowInsets(EdgeInsets(top: 5, leading: 16, bottom: 5, trailing: 16))
+        .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+            Button(role: .destructive) {
+                manager.delete(record)
+            } label: {
+                Label("Delete", systemImage: "trash")
+            }
+        }
+        .contextMenu {
+            if record.state == .completed {
+                Button {
+                    open(record)
+                } label: {
+                    Label("Open", systemImage: "play.circle")
+                }
+                Button {
+                    if let url = manager.fileURL(for: record) {
+                        manager.beginAccessForFile()
+                        shareItem = ShareItem(url: url)
+                    }
+                } label: {
+                    Label("Share", systemImage: "square.and.arrow.up")
+                }
+                Button {
+                    renameText = record.filename
+                    renamingRecord = record
+                } label: {
+                    Label("Rename", systemImage: "pencil")
+                }
+                if ArchiveFormat.isArchive(filename: record.filename) {
+                    Button {
+                        extractRecord = record
+                    } label: {
+                        Label("Extract", systemImage: "archivebox")
+                    }
+                }
+                if record.filename.lowercased().hasSuffix(".pdf") {
+                    Button {
+                        pdfRecord = record
+                    } label: {
+                        Label("PDF Tools", systemImage: "doc.richtext")
+                    }
+                }
+                if FileKind.of(filename: record.filename) == .video {
+                    Button {
+                        audioRecord = record
+                    } label: {
+                        Label("Extract Audio (.m4a)", systemImage: "waveform")
+                    }
+                }
+                Button {
+                    checksumRecord = record
+                } label: {
+                    Label("Verify Checksum", systemImage: "checkmark.shield")
+                }
+                Button {
+                    _ = manager.cleanName(record)
+                } label: {
+                    Label("Clean Name", systemImage: "sparkles")
+                }
+                Button {
+                    _ = manager.lockRecord(record)
+                } label: {
+                    Label("Lock File", systemImage: "lock")
+                }
+            }
+            if record.state == .scheduled || record.state == .paused {
+                Button {
+                    manager.startNow(record)
+                } label: {
+                    Label("Start Now", systemImage: "play.circle")
+                }
+            }
+            Button {
+                UIPasteboard.general.string = record.urlString
+            } label: {
+                Label("Copy Link", systemImage: "doc.on.doc")
+            }
+            Button(role: .destructive) {
+                manager.delete(record)
+            } label: {
+                Label("Delete", systemImage: "trash")
             }
         }
     }
