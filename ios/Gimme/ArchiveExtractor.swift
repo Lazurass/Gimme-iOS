@@ -297,7 +297,7 @@ enum ZipExtractor {
 
     static func extract(_ archive: URL, into destination: URL,
                         control: ArchiveExtractControl,
-                        progress: ArchiveExtractor.Progress) throws -> Int {
+                        progress: @escaping ArchiveExtractor.Progress) throws -> Int {
         let entries = try readCentralDirectory(archive)
         let totalCompressed = max(1, entries.reduce(0) { $0 + $1.compressedSize })
         var doneCompressed: Int64 = 0
@@ -502,7 +502,7 @@ enum ZipExtractor {
 enum TarExtractor {
     static func extract(_ archive: URL, into destination: URL,
                         control: ArchiveExtractControl,
-                        progress: ArchiveExtractor.Progress) throws -> Int {
+                        progress: @escaping ArchiveExtractor.Progress) throws -> Int {
         let totalSize = max(1, ArchiveExtractor.fileSize(archive))
         let handle = try FileHandle(forReadingFrom: archive)
         defer { try? handle.close() }
@@ -655,7 +655,7 @@ enum GzipExtractor {
     /// Decompress the gzip payload (minus 8-byte CRC/ISIZE trailer) to a file.
     private static func decompress(_ archive: URL, to target: URL,
                                    control: ArchiveExtractControl,
-                                   progress: ArchiveExtractor.Progress,
+                                   progress: @escaping ArchiveExtractor.Progress,
                                    label: String) throws {
         let totalSize = ArchiveExtractor.fileSize(archive)
         let handle = try FileHandle(forReadingFrom: archive)
@@ -675,7 +675,7 @@ enum GzipExtractor {
 
     static func extractSingle(_ archive: URL, into destination: URL,
                               control: ArchiveExtractControl,
-                              progress: ArchiveExtractor.Progress) throws -> Int {
+                              progress: @escaping ArchiveExtractor.Progress) throws -> Int {
         var name = archive.lastPathComponent
         if name.lowercased().hasSuffix(".gz") { name = String(name.dropLast(3)) }
         if name.isEmpty { name = "extracted" }
@@ -691,7 +691,7 @@ enum GzipExtractor {
 
     static func extractTarGzip(_ archive: URL, into destination: URL,
                                control: ArchiveExtractControl,
-                               progress: ArchiveExtractor.Progress) throws -> Int {
+                               progress: @escaping ArchiveExtractor.Progress) throws -> Int {
         // Decompress to a temp .tar first (streaming, bounded memory),
         // then run the TAR extractor over it.
         let temp = FileManager.default.temporaryDirectory
@@ -720,7 +720,7 @@ enum IsoExtractor {
 
     static func extract(_ archive: URL, into destination: URL,
                         control: ArchiveExtractControl,
-                        progress: ArchiveExtractor.Progress) throws -> Int {
+                        progress: @escaping ArchiveExtractor.Progress) throws -> Int {
         let handle = try FileHandle(forReadingFrom: archive)
         defer { try? handle.close() }
 
@@ -946,7 +946,7 @@ enum IsoExtractor {
 enum RarExtractor {
     static func extract(_ archive: URL, into destination: URL,
                         control: ArchiveExtractControl,
-                        progress: ArchiveExtractor.Progress) throws -> Int {
+                        progress: @escaping ArchiveExtractor.Progress) throws -> Int {
         let rar: URKArchive
         do {
             rar = try URKArchive(url: archive)
