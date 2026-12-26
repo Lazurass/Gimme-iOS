@@ -1,7 +1,10 @@
+<p align="center"><img src="assets/logo.png" width="180" alt="Gimme logo"></p>
+
 # Gimme
 
 A native iOS background downloader with a Liquid Glass interface (neutral
 black/white/gray, purple accent). Browse any site in the built-in browser,
+
 tap **Download**, and the file keeps downloading in the background — even if
 you leave the app or iOS kills it. Finished files land in the **Library**
 tab and in the Files app (Gimme → Downloads, or a folder you pick).
