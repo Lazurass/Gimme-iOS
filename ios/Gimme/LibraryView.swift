@@ -80,6 +80,8 @@ struct LibraryView: View {
     @State private var checksumItem: LibraryItem?
     @State private var audioItem: LibraryItem?
     @State private var pdfItem: LibraryItem?
+    @State private var splitItem: LibraryItem?
+    @State private var showingSplitter = false
     @State private var showingWifiTransfer = false
     @State private var showingLocked = false
     @State private var lockedCount = 0
@@ -131,7 +133,18 @@ struct LibraryView: View {
 
                     categoryChips
 
+                    ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 10) {
+                        Button {
+                            showingSplitter = true
+                        } label: {
+                            Label("Split Video", systemImage: "scissors")
+                                .font(.subheadline.weight(.semibold))
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 9)
+                                .gimmeGlassCapsule(interactive: true)
+                        }
+                        .buttonStyle(.plain)
                         Button {
                             showingWifiTransfer = true
                         } label: {
@@ -152,7 +165,8 @@ struct LibraryView: View {
                                 .gimmeGlassCapsule(interactive: true)
                         }
                         .buttonStyle(.plain)
-                        Spacer()
+                    }
+                    .padding(.vertical, 2)
                     }
 
                     if visible.isEmpty {
@@ -209,6 +223,13 @@ struct LibraryView: View {
             }
             .sheet(item: $pdfItem) { item in
                 PDFToolsSheet(url: item.url, filename: item.filename) { rescan() }
+            }
+            .sheet(item: $splitItem) { item in
+                VideoSplitSheet(initialURL: item.url,
+                                initialFilename: item.filename) { rescan() }
+            }
+            .sheet(isPresented: $showingSplitter) {
+                VideoSplitSheet { rescan() }
             }
             .sheet(isPresented: $showingWifiTransfer) {
                 WifiTransferSheet()
@@ -368,6 +389,11 @@ struct LibraryView: View {
             }
         }
         if FileKind.of(filename: item.filename) == .video {
+            Button {
+                splitItem = item
+            } label: {
+                Label("Split Video", systemImage: "scissors")
+            }
             Button {
                 audioItem = item
             } label: {

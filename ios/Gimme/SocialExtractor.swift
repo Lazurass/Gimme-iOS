@@ -905,8 +905,8 @@ extension SocialExtractor {
                 let artists = array(entity["artists"])
                     .compactMap { string($0["name"]) }
                 if !artists.isEmpty { author = artists.joined(separator: ", ") }
-                if let images = array(dict(entity["visualIdentity"])?["image"]),
-                   let rawURL = images.last.flatMap({ string($0["url"]) }) {
+                let images = array(dict(entity["visualIdentity"])?["image"])
+                if let rawURL = images.last.flatMap({ string($0["url"]) }) {
                     thumbnail = URL(string: rawURL) ?? thumbnail
                 }
                 if author != nil { break }

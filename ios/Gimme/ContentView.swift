@@ -10,6 +10,7 @@ private enum AppTab: Hashable {
     case browser
     case downloads
     case library
+    case store
     case torrent
     case settings
 }
@@ -23,6 +24,7 @@ struct ContentView: View {
     @AppStorage("gimmeClipboardWatcher") private var clipboardWatcher = true
     @State private var clipboardLink: String?
     @StateObject private var social = SocialCoordinator()
+    @StateObject private var store = StoreManager()
     @State private var pendingDuplicate: (url: URL, headers: [String: String], name: String)?
 
     var body: some View {
@@ -48,6 +50,15 @@ struct ContentView: View {
                 }
                 .accessibilityLabel("Library")
                 .tag(AppTab.library)
+
+            StoreView(store: store) {
+                selectedTab = .downloads
+            }
+                .tabItem {
+                    Image(systemName: "storefront.fill")
+                }
+                .accessibilityLabel("Store")
+                .tag(AppTab.store)
 
             TorrentView()
                 .tabItem {

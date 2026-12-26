@@ -49,6 +49,7 @@ struct DownloadsView: View {
     @State private var checksumRecord: DownloadRecord?
     @State private var audioRecord: DownloadRecord?
     @State private var pdfRecord: DownloadRecord?
+    @State private var splitRecord: DownloadRecord?
     @State private var pendingDuplicate: (url: URL, name: String)?
     @Environment(\.editMode) private var editMode
 
@@ -181,6 +182,12 @@ struct DownloadsView: View {
                     PDFToolsSheet(url: url, filename: record.filename)
                 }
             }
+            .sheet(item: $splitRecord) { record in
+                if let url = manager.fileURL(for: record) {
+                    VideoSplitSheet(initialURL: url,
+                                    initialFilename: record.filename)
+                }
+            }
             .confirmationDialog(
                 "Already downloaded / downloading",
                 isPresented: Binding(
@@ -302,6 +309,11 @@ struct DownloadsView: View {
                     }
                 }
                 if FileKind.of(filename: record.filename) == .video {
+                    Button {
+                        splitRecord = record
+                    } label: {
+                        Label("Split Video", systemImage: "scissors")
+                    }
                     Button {
                         audioRecord = record
                     } label: {

@@ -5,7 +5,7 @@ black/white/gray, purple accent). Browse any site in the built-in browser,
 tap **Download**, and the file keeps downloading in the background — even if
 you leave the app or iOS kills it. Finished files land in the **Library**
 tab and in the Files app (Gimme → Downloads, or a folder you pick).
-Five icon-only tabs: Browser, Downloads, Library, Torrent, Settings.
+Six icon-only tabs: Browser, Downloads, Library, Store, Torrent, Settings.
 
 ## Features
 
@@ -30,6 +30,20 @@ Five icon-only tabs: Browser, Downloads, Library, Torrent, Settings.
   also save into your **Photos** library (Settings toggle, on by default;
   audio previews stay in Library). Works from the paste bar, the browser
   Download button, the clipboard watcher, and the share extension.
+- **Store tab (IPA repos)** — an App Store for sideload sources: paste
+  any AltStore / SideStore / Feather / ESign repo link (`…/repo.json`,
+  bare domains and `altstore://` source links work too) and its apps
+  appear with icons, subtitles, versions, and sizes. The **FastSign**
+  repo (`https://fastsign.dev/repo.json`) comes preloaded. Featured
+  apps, search across all sources, per-source filter chips, and an app
+  page with screenshots, description, and full version history.
+  **GET / IPA** downloads through the normal engine (segmented,
+  background, named `AppName-version.ipa`); **Install** hands the IPA
+  link to AltStore, SideStore, or Feather when one is installed, and
+  otherwise shares an already-downloaded copy or offers download /
+  copy-link. Sources persist, refresh with pull-to-refresh, and keep a
+  last-good cached copy so the store still browses offline; a source
+  that fails shows its real error instead of fake apps.
 - **Big purple Download button** — scans the current page for videos, audio,
   and file links, lists what it found, and lets you pick one (or download the
   page link itself). Tapping a download link in the page is also intercepted
@@ -155,6 +169,12 @@ Five icon-only tabs: Browser, Downloads, Library, Torrent, Settings.
   saves an `.m4a` next to your downloads with progress. iOS has no
   native MP3 encoder, so m4a is the honest format. Videos with no audio
   track say so.
+- **Split Video** — Library → **Split Video** (or long-press any video):
+  pick from Library/Downloads, Files, or Photos, then split into equal
+  parts by length (15s/30s/1 min/90s/3 min/custom) or by number of
+  parts, with a part-count and size preview. Parts export in order
+  (`name-part1.mp4`, `name-part2.mp4`, …), save to Photos, and are
+  always kept in `Split/<name>/` in your download folder.
 - **Wi-Fi Transfer** — Library or Settings → starts a local HTTP server
   on port 8080 and shows `http://<phone-ip>:8080` plus a QR code. Any
   device on the same Wi-Fi can download files from your download folder
