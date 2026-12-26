@@ -257,9 +257,11 @@ struct BrowserView: View {
         ScrollView {
             VStack(spacing: 20) {
                 VStack(spacing: 6) {
-                    Image(systemName: "arrow.down.circle.fill")
-                        .font(.system(size: 56))
-                        .foregroundStyle(.primary)
+                    Image("GimmeLogo")
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: 96, height: 96)
+                        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
                     Text("Gimme")
                         .font(.largeTitle.bold())
                     Text("Browse anything, tap Download, keep the file.")

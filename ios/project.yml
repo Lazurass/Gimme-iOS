@@ -29,6 +29,8 @@ targets:
         script: |
           mkdir -p "$SRCROOT/Gimme/Assets.xcassets/AppIcon.appiconset"
           base64 -D -i "$SRCROOT/../assets-b64/AppIcon-1024.png.b64" -o "$SRCROOT/Gimme/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png"
+          mkdir -p "$SRCROOT/Gimme/Assets.xcassets/GimmeLogo.imageset"
+          base64 -D -i "$SRCROOT/../assets-b64/AppIcon-1024.png.b64" -o "$SRCROOT/Gimme/Assets.xcassets/GimmeLogo.imageset/GimmeLogo.png"
     dependencies:
       - target: GimmeShare
         embed: true
