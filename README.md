@@ -1,4 +1,4 @@
-<p align="center"><img src="assets/logo.png" width="260" alt="Gimme logo"></p>
+<p align="center"><img src="assets/logo-rounded.png" width="260" alt="Gimme logo"></p>
 
 <h1 align="center">Gimme - iOS Downloader</h1>
 
