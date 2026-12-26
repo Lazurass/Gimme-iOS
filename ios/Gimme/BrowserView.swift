@@ -94,7 +94,7 @@ struct BrowserView: View {
                     .foregroundStyle(.secondary)
                 TextField("Search or enter address", text: $addressText)
                     .lineLimit(1)
-                    .frame(maxWidth: .infinity)
+                    .frame(maxWidth: .infinity, minHeight: 44)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .keyboardType(.webSearch)
@@ -110,12 +110,16 @@ struct BrowserView: View {
                     } label: {
                         Image(systemName: "xmark.circle.fill")
                             .foregroundStyle(.secondary)
+                            // ~18pt glyph: expand hit area to 44pt
+                            // without growing the capsule.
+                            .contentShape(Rectangle().inset(by: -13))
                     }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Clear address")
                 }
             }
             .padding(.horizontal, 14)
-            .padding(.vertical, 10)
-            .frame(maxWidth: .infinity)
+            .frame(maxWidth: .infinity, minHeight: 44)
             .gimmeGlassCapsule()
 
             if model.isLoading {
@@ -123,19 +127,23 @@ struct BrowserView: View {
                     model.stop()
                 } label: {
                     Image(systemName: "xmark")
-                        .frame(width: 38, height: 38)
+                        .frame(width: 44, height: 44)
                         .gimmeGlassCircle()
+                        .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel("Stop loading")
             } else if model.currentURL != nil {
                 Button {
                     model.reload()
                 } label: {
                     Image(systemName: "arrow.clockwise")
-                        .frame(width: 38, height: 38)
+                        .frame(width: 44, height: 44)
                         .gimmeGlassCircle()
+                        .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel("Reload")
             }
         }
         .padding(.horizontal, 12)
@@ -150,30 +158,40 @@ struct BrowserView: View {
                         model.goBack()
                     } label: {
                         Image(systemName: "chevron.left")
+                            .contentShape(Rectangle().inset(by: -11))
                     }
                     .disabled(!model.canGoBack)
+                    .accessibilityLabel("Back")
 
                     Button {
                         model.goForward()
                     } label: {
                         Image(systemName: "chevron.right")
+                            .contentShape(Rectangle().inset(by: -11))
                     }
                     .disabled(!model.canGoForward)
+                    .accessibilityLabel("Forward")
 
                     Button {
                         model.goHome()
                         addressText = ""
                     } label: {
                         Image(systemName: "house")
+                            .contentShape(Rectangle().inset(by: -11))
                     }
+                    .disabled(model.currentURL == nil)
+                    .accessibilityLabel("Home")
 
                     Button {
                         model.toggleBookmarkForCurrentPage()
                     } label: {
                         Image(systemName: model.isCurrentPageBookmarked ? "star.fill" : "star")
                             .foregroundStyle(model.isCurrentPageBookmarked ? accent : Color.primary)
+                            .contentShape(Rectangle().inset(by: -11))
                     }
                     .disabled(model.currentURL == nil)
+                    .accessibilityLabel(model.isCurrentPageBookmarked
+                                        ? "Remove bookmark" : "Bookmark this page")
 
                     Menu {
                         Button {
@@ -188,12 +206,17 @@ struct BrowserView: View {
                         }
                     } label: {
                         Image(systemName: "ellipsis.circle")
+                            .contentShape(Rectangle().inset(by: -11))
                     }
+                    .accessibilityLabel("Bookmarks and history")
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 12)
                 .fixedSize(horizontal: true, vertical: false)
-                .gimmeGlassCapsule(interactive: true)
+                // NOT interactive glass: an interactive glassEffect on
+                // the container competes with the buttons inside it
+                // for touches (same reason as the tab bar capsule).
+                .gimmeGlassCapsule()
 
                 Spacer(minLength: 8)
 
@@ -216,6 +239,7 @@ struct BrowserView: View {
                     .padding(.vertical, 12)
                     .gimmeGlassCapsule(tint: accent, interactive: true)
                     .foregroundStyle(.white)
+                    .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
                 .fixedSize(horizontal: true, vertical: false)
@@ -251,7 +275,7 @@ struct BrowserView: View {
                         .foregroundStyle(.secondary)
                     TextField("Search or enter address", text: $homeQuery)
                         .lineLimit(1)
-                        .frame(maxWidth: .infinity)
+                        .frame(maxWidth: .infinity, minHeight: 44)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .keyboardType(.webSearch)
@@ -261,7 +285,7 @@ struct BrowserView: View {
                         }
                 }
                 .padding(.horizontal, 16)
-                .padding(.vertical, 14)
+                .padding(.vertical, 3)
                 .gimmeGlassCapsule()
 
                 if !model.bookmarks.isEmpty {
@@ -293,7 +317,10 @@ struct BrowserView: View {
                                 }
                                 .padding(14)
                                 .gimmeCard(cornerRadius: 18)
+                                .contentShape(Rectangle())
                             }
+                            .buttonStyle(.plain)
+                            .disabled(URL(string: bookmark.urlString) == nil)
                         }
                     }
                 }
@@ -387,6 +414,9 @@ private struct MediaPickerSheet: View {
                                         .layoutPriority(1)
                                 }
                             }
+                            // url == nil would dismiss and silently
+                            // do nothing in the parent's onPick.
+                            .disabled(item.url == nil)
                         }
                     }
                 }
@@ -444,6 +474,7 @@ private struct BookmarksSheet: View {
                                 .truncationMode(.middle)
                         }
                     }
+                    .disabled(URL(string: bookmark.urlString) == nil)
                 }
                 .onDelete { offsets in
                     model.deleteBookmarks(at: offsets)
@@ -459,6 +490,7 @@ private struct BookmarksSheet: View {
                 }
                 ToolbarItem(placement: .primaryAction) {
                     EditButton()
+                        .disabled(model.bookmarks.isEmpty)
                 }
             }
         }
@@ -495,6 +527,7 @@ private struct HistorySheet: View {
                                 .truncationMode(.middle)
                         }
                     }
+                    .disabled(URL(string: entry.urlString) == nil)
                 }
             }
             .scrollContentBackground(.hidden)

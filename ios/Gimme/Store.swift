@@ -779,6 +779,7 @@ struct StoreView: View {
                 .padding(.vertical, 12)
                 }
             }
+            .contentMargins(.bottom, GimmeLayout.tabBarClearance, for: .scrollContent)
             .background(GimmeBackground())
             .navigationTitle("Store")
             .searchable(text: $searchText, prompt: "Search apps")
@@ -789,6 +790,8 @@ struct StoreView: View {
                         showSources = true
                     } label: {
                         Image(systemName: "list.bullet.rectangle")
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(Rectangle())
                     }
                     .accessibilityLabel("Sources")
                 }
@@ -796,12 +799,17 @@ struct StoreView: View {
                     Button {
                         Task { await store.refreshAll() }
                     } label: {
-                        if store.isRefreshingAll {
-                            ProgressView()
-                        } else {
-                            Image(systemName: "arrow.clockwise")
+                        Group {
+                            if store.isRefreshingAll {
+                                ProgressView()
+                            } else {
+                                Image(systemName: "arrow.clockwise")
+                            }
                         }
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
                     }
+                    .disabled(store.isRefreshingAll)
                     .accessibilityLabel("Refresh sources")
                 }
             }
@@ -837,8 +845,9 @@ struct StoreView: View {
                     Label("Add Source", systemImage: "plus")
                         .font(.subheadline.weight(.semibold))
                         .padding(.horizontal, 14)
-                        .padding(.vertical, 8)
+                        .frame(minHeight: 44)
                         .gimmeCardCapsule()
+                        .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
             }
@@ -853,9 +862,10 @@ struct StoreView: View {
                 .font(.subheadline.weight(.semibold))
                 .lineLimit(1)
                 .padding(.horizontal, 14)
-                .padding(.vertical, 8)
+                .frame(minHeight: 44)
                 .foregroundStyle(selected ? Color.white : Color.primary)
                 .gimmeCardCapsule(tint: selected ? accent : nil)
+                .contentShape(Capsule())
         }
         .buttonStyle(.plain)
     }
@@ -874,10 +884,16 @@ struct StoreView: View {
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
-                Button("Retry") {
+                Button {
                     Task { await store.refresh(sourceID: state.id) }
+                } label: {
+                    Text("Retry")
+                        .font(.subheadline.weight(.semibold))
+                        .padding(.horizontal, 8)
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
                 }
-                .font(.subheadline.weight(.semibold))
+                .disabled(state.isLoading)
             }
             .padding(14)
             .gimmeCard(cornerRadius: 18)
@@ -913,12 +929,18 @@ struct StoreView: View {
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
             if searchText.isEmpty {
-                Button("Add Source") { showSources = true }
-                    .font(.subheadline.weight(.semibold))
-                    .padding(.horizontal, 18)
-                    .padding(.vertical, 10)
-                    .foregroundStyle(.white)
-                    .gimmeGlassCapsule(tint: accent)
+                Button {
+                    showSources = true
+                } label: {
+                    Text("Add Source")
+                        .font(.subheadline.weight(.semibold))
+                        .padding(.horizontal, 18)
+                        .frame(minHeight: 44)
+                        .foregroundStyle(.white)
+                        .gimmeGlassCapsule(tint: accent)
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
             }
         }
         .frame(maxWidth: .infinity)
@@ -950,6 +972,8 @@ struct StoreView: View {
                             .frame(width: 150, alignment: .leading)
                             .padding(14)
                             .gimmeCard(cornerRadius: 22)
+                            .contentShape(RoundedRectangle(cornerRadius: 22,
+                                                           style: .continuous))
                         }
                         .buttonStyle(.plain)
                     }
@@ -983,9 +1007,10 @@ struct StoreView: View {
                     renderLimit += 200
                 }
                 .font(.subheadline.weight(.semibold))
-                .frame(maxWidth: .infinity)
+                .frame(maxWidth: .infinity, minHeight: 44)
                 .padding(.vertical, 12)
                 .gimmeCardCapsule()
+                .contentShape(Capsule())
             }
         }
     }
@@ -1026,6 +1051,8 @@ private struct StoreAppRow: View {
                         }
                     }
                 }
+                .frame(maxWidth: .infinity, minHeight: 44,
+                       alignment: .leading)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -1034,11 +1061,13 @@ private struct StoreAppRow: View {
                 Text("GET")
                     .font(.subheadline.weight(.bold))
                     .padding(.horizontal, 18)
-                    .padding(.vertical, 7)
+                    .frame(minWidth: 44, minHeight: 44)
                     .foregroundStyle(.white)
                     .gimmeCardCapsule(tint: app.tintColor ?? accent)
+                    .contentShape(Capsule())
             }
             .buttonStyle(.plain)
+            .layoutPriority(1)
             .accessibilityLabel("Download \(app.name)")
         }
         .padding(12)
@@ -1247,6 +1276,7 @@ struct StoreAppDetailSheet: View {
                     .padding(.vertical, 13)
                     .foregroundStyle(.white)
                     .gimmeGlassCapsule(tint: tint)
+                    .contentShape(Capsule())
             }
             .buttonStyle(.plain)
             Button {
@@ -1257,6 +1287,7 @@ struct StoreAppDetailSheet: View {
                     .padding(.horizontal, 20)
                     .padding(.vertical, 13)
                     .gimmeGlassCapsule()
+                    .contentShape(Capsule())
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Download IPA")
@@ -1351,6 +1382,8 @@ struct StoreAppDetailSheet: View {
                             Image(systemName: "arrow.down.circle.fill")
                                 .font(.title2)
                                 .foregroundStyle(tint)
+                                .frame(minWidth: 44, minHeight: 44)
+                                .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel("Download version \(version.version)")
@@ -1453,6 +1486,8 @@ struct StoreSourcesSheet: View {
                             }
                         } label: {
                             Image(systemName: "doc.on.clipboard")
+                                .frame(minWidth: 44, minHeight: 44)
+                                .contentShape(Rectangle())
                         }
                         .accessibilityLabel("Paste link")
                     }
@@ -1501,6 +1536,7 @@ struct StoreSourcesSheet: View {
                         Label("Refresh All Sources",
                               systemImage: "arrow.clockwise")
                     }
+                    .disabled(store.isRefreshingAll)
                     if !store.hasDefaultSource {
                         Button {
                             Task { await store.restoreDefaultSource() }
@@ -1557,6 +1593,8 @@ struct StoreSourcesSheet: View {
                     Task { await store.refresh(sourceID: state.id) }
                 } label: {
                     Image(systemName: "arrow.clockwise")
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Refresh \(state.displayName)")

@@ -100,12 +100,41 @@ struct DownloadsView: View {
             }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
+            .contentMargins(.bottom, GimmeLayout.tabBarClearance, for: .scrollContent)
             .searchable(text: $searchText, prompt: "Search downloads")
             .background(GimmeBackground())
+            // Edit-mode Delete lives in a safe-area inset, NOT a
+            // .bottomBar toolbar: the toolbar renders at the very
+            // bottom of the screen, underneath the floating tab bar.
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if isEditing {
+                    Button(role: .destructive) {
+                        for record in manager.records where selection.contains(record.id) {
+                            manager.delete(record)
+                        }
+                        selection = []
+                        editMode?.wrappedValue = .inactive
+                    } label: {
+                        Text(selection.isEmpty ? "Delete" : "Delete (\(selection.count))")
+                            .font(.headline)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 13)
+                            .gimmeCardCapsule(tint: .red)
+                            .foregroundStyle(.white)
+                            .contentShape(Capsule())
+                            .opacity(selection.isEmpty ? 0.45 : 1)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(selection.isEmpty)
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 8)
+                }
+            }
             .navigationTitle("Downloads")
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     EditButton()
+                        .disabled(manager.records.isEmpty && !isEditing)
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
@@ -121,6 +150,7 @@ struct DownloadsView: View {
                         } label: {
                             Label("Select All Completed", systemImage: "checkmark.circle")
                         }
+                        .disabled(!manager.records.contains { $0.state == .completed })
                         Button(role: .destructive) {
                             manager.clearCompleted()
                         } label: {
@@ -130,20 +160,7 @@ struct DownloadsView: View {
                     } label: {
                         Image(systemName: "ellipsis.circle")
                     }
-                }
-                if isEditing {
-                    ToolbarItem(placement: .bottomBar) {
-                        Button(role: .destructive) {
-                            for record in manager.records where selection.contains(record.id) {
-                                manager.delete(record)
-                            }
-                            selection = []
-                            editMode?.wrappedValue = .inactive
-                        } label: {
-                            Text(selection.isEmpty ? "Delete" : "Delete (\(selection.count))")
-                        }
-                        .disabled(selection.isEmpty)
-                    }
+                    .accessibilityLabel("Sort and more options")
                 }
             }
             .sheet(item: $shareItem) { item in
@@ -220,6 +237,8 @@ struct DownloadsView: View {
                     }
                     renamingRecord = nil
                 }
+                .disabled(renameText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                          || renameText == renamingRecord?.filename)
             } message: {
                 Text("Keep the file extension so other apps can open it.")
             }
@@ -258,6 +277,8 @@ struct DownloadsView: View {
                 if let url = manager.fileURL(for: record) {
                     manager.beginAccessForFile()
                     shareItem = ShareItem(url: url)
+                } else {
+                    infoMessage = "That file is missing from storage."
                 }
             }
         )
@@ -284,6 +305,8 @@ struct DownloadsView: View {
                     if let url = manager.fileURL(for: record) {
                         manager.beginAccessForFile()
                         shareItem = ShareItem(url: url)
+                    } else {
+                        infoMessage = "That file is missing from storage."
                     }
                 } label: {
                     Label("Share", systemImage: "square.and.arrow.up")
@@ -296,42 +319,66 @@ struct DownloadsView: View {
                 }
                 if ArchiveFormat.isArchive(filename: record.filename) {
                     Button {
-                        extractRecord = record
+                        if manager.fileURL(for: record) != nil {
+                            extractRecord = record
+                        } else {
+                            infoMessage = "That file is missing from storage."
+                        }
                     } label: {
                         Label("Extract", systemImage: "archivebox")
                     }
                 }
                 if record.filename.lowercased().hasSuffix(".pdf") {
                     Button {
-                        pdfRecord = record
+                        if manager.fileURL(for: record) != nil {
+                            pdfRecord = record
+                        } else {
+                            infoMessage = "That file is missing from storage."
+                        }
                     } label: {
                         Label("PDF Tools", systemImage: "doc.richtext")
                     }
                 }
                 if FileKind.of(filename: record.filename) == .video {
                     Button {
-                        splitRecord = record
+                        if manager.fileURL(for: record) != nil {
+                            splitRecord = record
+                        } else {
+                            infoMessage = "That file is missing from storage."
+                        }
                     } label: {
                         Label("Split Video", systemImage: "scissors")
                     }
                     Button {
-                        audioRecord = record
+                        if manager.fileURL(for: record) != nil {
+                            audioRecord = record
+                        } else {
+                            infoMessage = "That file is missing from storage."
+                        }
                     } label: {
                         Label("Extract Audio (.m4a)", systemImage: "waveform")
                     }
                 }
                 Button {
-                    checksumRecord = record
+                    if manager.fileURL(for: record) != nil {
+                        checksumRecord = record
+                    } else {
+                        infoMessage = "That file is missing from storage."
+                    }
                 } label: {
                     Label("Verify Checksum", systemImage: "checkmark.shield")
                 }
                 Button {
-                    _ = manager.cleanName(record)
+                    if !manager.cleanName(record) {
+                        infoMessage = "That name is already clean."
+                    }
                 } label: {
                     Label("Clean Name", systemImage: "sparkles")
                 }
                 Button {
-                    _ = manager.lockRecord(record)
+                    infoMessage = manager.lockRecord(record)
+                        ? "File locked. Open it from Library > Locked."
+                        : "Couldn't lock that file."
                 } label: {
                     Label("Lock File", systemImage: "lock")
                 }
@@ -341,6 +388,20 @@ struct DownloadsView: View {
                     manager.startNow(record)
                 } label: {
                     Label("Start Now", systemImage: "play.circle")
+                }
+            }
+            if record.state == .downloading || record.state == .queued {
+                Button {
+                    manager.pause(record)
+                } label: {
+                    Label("Pause", systemImage: "pause.circle")
+                }
+            }
+            if record.state == .failed {
+                Button {
+                    manager.retry(record)
+                } label: {
+                    Label("Retry", systemImage: "arrow.clockwise.circle")
                 }
             }
             Button {
@@ -380,14 +441,15 @@ struct DownloadsView: View {
                 Image(systemName: "link")
                     .font(.body.weight(.semibold))
                     .foregroundStyle(accent)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .frame(width: 28, height: 44)
             .accessibilityLabel("Paste from clipboard")
 
             TextField("Paste a link (YouTube, TikTok, IG…)", text: $urlText)
                 .lineLimit(1)
-                .frame(maxWidth: .infinity)
+                .frame(maxWidth: .infinity, minHeight: 44)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .keyboardType(.URL)
@@ -402,6 +464,7 @@ struct DownloadsView: View {
                     .foregroundStyle(.white)
                     .frame(width: 44, height: 44)
                     .background(accent, in: Circle())
+                    .contentShape(Circle())
             }
             .buttonStyle(.plain)
             .fixedSize()
@@ -410,7 +473,9 @@ struct DownloadsView: View {
             .disabled(urlText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             .opacity(urlText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 0.4 : 1)
         }
-        .padding(.leading, 16)
+        // Leading 8 (was 16): paste button grew 28 -> 44 wide, so the
+        // icon's visual center stays put.
+        .padding(.leading, 8)
         .padding(.trailing, 6)
         .padding(.vertical, 6)
         .gimmeGlass(cornerRadius: 28)
@@ -709,6 +774,7 @@ struct DownloadsView: View {
                     .foregroundStyle(accent)
                     .frame(width: 44, height: 44)
                     .gimmeGlassCircle()
+                    .contentShape(Circle())
             }
             .buttonStyle(.plain)
             .fixedSize()
@@ -759,9 +825,11 @@ struct DownloadsView: View {
                         }
                         .padding(.horizontal, 14)
                         .padding(.vertical, 9)
+                        .frame(minHeight: 44)
                         .foregroundStyle(filter == option ? Color.white : Color.primary)
                         .fixedSize(horizontal: true, vertical: false)
                         .gimmeCardCapsule(tint: filter == option ? accent : nil)
+                        .contentShape(Capsule())
                     }
                     .buttonStyle(.plain)
                 }
@@ -865,7 +933,11 @@ struct DownloadsView: View {
     }
 
     private func open(_ record: DownloadRecord) {
-        guard record.state == .completed, manager.fileURL(for: record) != nil else { return }
+        guard record.state == .completed else { return }
+        guard manager.fileURL(for: record) != nil else {
+            infoMessage = "That file is missing from storage."
+            return
+        }
         manager.beginAccessForFile()
         switch FileKind.of(filename: record.filename) {
         case .video, .audio:
@@ -901,14 +973,13 @@ private struct DownloadRow: View, Equatable {
 
     var body: some View {
         Group {
-            if isEditing {
+            if isEditing || record.state != .completed {
                 rowContent
             } else {
-                rowContent.onTapGesture {
-                    if record.state == .completed {
-                        onOpen()
-                    }
+                Button(action: onOpen) {
+                    rowContent
                 }
+                .buttonStyle(.plain)
             }
         }
     }
@@ -1030,6 +1101,8 @@ private struct DownloadRow: View, Equatable {
                     Image(systemName: "pause.circle.fill")
                         .font(.title2)
                         .foregroundStyle(accent)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Pause")
@@ -1038,6 +1111,8 @@ private struct DownloadRow: View, Equatable {
                     Image(systemName: "play.circle.fill")
                         .font(.title2)
                         .foregroundStyle(accent)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Start now")
@@ -1046,6 +1121,8 @@ private struct DownloadRow: View, Equatable {
                     Image(systemName: "play.circle.fill")
                         .font(.title2)
                         .foregroundStyle(accent)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Resume")
@@ -1054,6 +1131,8 @@ private struct DownloadRow: View, Equatable {
                     Image(systemName: "arrow.clockwise.circle.fill")
                         .font(.title2)
                         .foregroundStyle(accent)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Retry")
@@ -1062,6 +1141,8 @@ private struct DownloadRow: View, Equatable {
                     Image(systemName: "square.and.arrow.up")
                         .font(.title3)
                         .foregroundStyle(accent)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Share")

@@ -345,6 +345,7 @@ struct WifiTransferSheet: View {
     @Environment(\.scenePhase) private var scenePhase
     @EnvironmentObject private var manager: DownloadManager
     @StateObject private var server = WifiTransferServer()
+    @State private var starting = false
 
     var body: some View {
         NavigationStack {
@@ -383,15 +384,22 @@ struct WifiTransferSheet: View {
                     .font(.caption)
                     .foregroundStyle(.orange)
                     .multilineTextAlignment(.center)
-                Button(server.isRunning ? "Stop Server" : "Start Server") {
+                Button {
                     if server.isRunning {
+                        starting = false
                         server.stop()
                     } else {
                         start()
                     }
+                } label: {
+                    Text(starting ? "Starting…"
+                         : (server.isRunning ? "Stop Server" : "Start Server"))
+                        .frame(minWidth: 140, minHeight: 44)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(accent)
+                .disabled(starting)
             }
             .padding(24)
             .navigationTitle("Wi-Fi Transfer")
@@ -404,12 +412,22 @@ struct WifiTransferSheet: View {
             .onAppear { start() }
             .onDisappear { server.stop() }
             .onChange(of: scenePhase) { _, phase in
-                if phase != .active { server.stop() }
+                if phase != .active {
+                    starting = false
+                    server.stop()
+                }
+            }
+            .onChange(of: server.isRunning) { _, running in
+                if running { starting = false }
+            }
+            .onChange(of: server.errorText) { _, error in
+                if error != nil { starting = false }
             }
         }
     }
 
     private func start() {
+        starting = true
         manager.beginAccessForFile()
         server.start(folder: manager.currentDownloadFolderURL())
     }

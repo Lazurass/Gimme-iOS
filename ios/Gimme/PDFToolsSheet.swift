@@ -57,7 +57,8 @@ struct PDFToolsSheet: View {
                                             .clipShape(RoundedRectangle(cornerRadius: 6))
                                             .overlay(
                                                 RoundedRectangle(cornerRadius: 6)
-                                                    .stroke(Color.primary.opacity(0.15)))
+                                                    .stroke(Color.primary.opacity(0.15))
+                                                    .allowsHitTesting(false))
                                     }
                                 }
                             }
@@ -72,8 +73,17 @@ struct PDFToolsSheet: View {
                         TextField("Pages e.g. 1-3,5", text: $rangeText)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
-                        Button("Extract") { extractRange() }
-                            .disabled(rangeText.isEmpty || busy)
+                        Button {
+                            extractRange()
+                        } label: {
+                            Text("Extract")
+                                .padding(.horizontal, 8)
+                                .frame(minWidth: 44, minHeight: 44)
+                                .contentShape(Rectangle())
+                        }
+                        .disabled(rangeText
+                            .trimmingCharacters(in: .whitespaces).isEmpty
+                            || busy || document == nil)
                     }
                 }
 
@@ -101,8 +111,12 @@ struct PDFToolsSheet: View {
                                         .foregroundStyle(.primary)
                                         .lineLimit(1)
                                         .truncationMode(.middle)
+                                    Spacer(minLength: 8)
                                 }
+                                .frame(minHeight: 44)
+                                .contentShape(Rectangle())
                             }
+                            .disabled(busy)
                         }
                         actionButton("Merge selected", icon: "doc.badge.plus") { merge() }
                             .disabled(mergeSelection.isEmpty || busy)
@@ -134,6 +148,9 @@ struct PDFToolsSheet: View {
                               action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Label(title, systemImage: icon)
+                .frame(maxWidth: .infinity, minHeight: 44,
+                       alignment: .leading)
+                .contentShape(Rectangle())
         }
         .disabled(busy || document == nil)
     }

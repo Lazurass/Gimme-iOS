@@ -141,8 +141,9 @@ struct LibraryView: View {
                             Label("Split Video", systemImage: "scissors")
                                 .font(.subheadline.weight(.semibold))
                                 .padding(.horizontal, 14)
-                                .padding(.vertical, 9)
+                                .frame(minHeight: 44)
                                 .gimmeCardCapsule()
+                                .contentShape(Capsule())
                         }
                         .buttonStyle(.plain)
                         Button {
@@ -151,8 +152,9 @@ struct LibraryView: View {
                             Label("Wi-Fi Transfer", systemImage: "wifi")
                                 .font(.subheadline.weight(.semibold))
                                 .padding(.horizontal, 14)
-                                .padding(.vertical, 9)
+                                .frame(minHeight: 44)
                                 .gimmeCardCapsule()
+                                .contentShape(Capsule())
                         }
                         .buttonStyle(.plain)
                         Button {
@@ -161,8 +163,9 @@ struct LibraryView: View {
                             Label("Locked (\(lockedCount))", systemImage: "lock.fill")
                                 .font(.subheadline.weight(.semibold))
                                 .padding(.horizontal, 14)
-                                .padding(.vertical, 9)
+                                .frame(minHeight: 44)
                                 .gimmeCardCapsule()
+                                .contentShape(Capsule())
                         }
                         .buttonStyle(.plain)
                     }
@@ -185,6 +188,7 @@ struct LibraryView: View {
                 .padding(.horizontal, 16)
                 .padding(.vertical, 12)
             }
+            .contentMargins(.bottom, GimmeLayout.tabBarClearance, for: .scrollContent)
             .background(GimmeBackground())
             .navigationTitle("Library")
             .navigationBarTitleDisplayMode(.inline)
@@ -205,6 +209,8 @@ struct LibraryView: View {
                         }
                     } label: {
                         Image(systemName: "ellipsis.circle")
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(Rectangle())
                     }
                 }
             }
@@ -282,6 +288,8 @@ struct LibraryView: View {
                     }
                     renamingItem = nil
                 }
+                .disabled(renameText
+                    .trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             } message: {
                 Text("Keep the file extension so other apps can open it.")
             }
@@ -321,10 +329,11 @@ struct LibraryView: View {
                                 )
                         }
                         .padding(.horizontal, 14)
-                        .padding(.vertical, 9)
+                        .frame(minHeight: 44)
                         .foregroundStyle(category == option ? Color.white : Color.primary)
                         .fixedSize(horizontal: true, vertical: false)
                         .gimmeCardCapsule(tint: category == option ? accent : nil)
+                        .contentShape(Capsule())
                     }
                     .buttonStyle(.plain)
                 }
@@ -684,8 +693,15 @@ private struct LockedFilesSheet: View {
                                 .foregroundStyle(.secondary)
                         }
                         Spacer()
-                        Button("Unlock") { unlock(file) }
-                            .font(.subheadline.weight(.semibold))
+                        Button {
+                            unlock(file)
+                        } label: {
+                            Text("Unlock")
+                                .font(.subheadline.weight(.semibold))
+                                .padding(.horizontal, 8)
+                                .frame(minWidth: 44, minHeight: 44)
+                                .contentShape(Rectangle())
+                        }
                     }
                     .contentShape(Rectangle())
                     .onTapGesture { open(file) }

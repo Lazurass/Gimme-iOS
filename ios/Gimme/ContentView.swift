@@ -6,6 +6,16 @@ extension Color {
     static let gimmePurple = Color(red: 0x7C / 255.0, green: 0x3A / 255.0, blue: 0xED / 255.0)
 }
 
+/// Shared layout metrics. The tab bar sits in layout below the tab
+/// content (see ContentView), so nothing can render under it;
+/// tabBarClearance is just breathing room at the end of scroll
+/// content. Bar height: 50pt buttons + 5+5 capsule padding + 4+4
+/// outer padding = 68.
+enum GimmeLayout {
+    static let tabBarHeight: CGFloat = 68
+    static let tabBarClearance: CGFloat = 16
+}
+
 enum AppTab: Hashable, CaseIterable {
     case browser
     case downloads
@@ -57,36 +67,48 @@ struct ContentView: View {
     @Environment(\.gimmeAccent) private var accent
 
     var body: some View {
+        // The tab bar is IN LAYOUT (VStack), not a safeAreaInset
+        // overlay: safeAreaInset does not propagate into each tab's
+        // NavigationStack, so the bar rendered on top of the Browser
+        // bottom toolbar/Download button and the Downloads search
+        // field. In layout, every tab's frame ends above the bar —
+        // browser toolbar, searchable fields, lists, and bottom
+        // toolbars all clear it by construction.
         ZStack {
-            // Only the selected tab is in the hierarchy. Keeping all
-            // visited tabs alive meant Downloads/Library/Store/Settings
-            // bodies re-rendered on every progress publish even while
-            // hidden, and resume repainted six glass-heavy hierarchies.
-            // The WKWebView itself lives in BrowserModel, so the page
-            // survives tab switches without keeping BrowserView mounted.
-            switch selectedTab {
-            case .browser:
-                BrowserView(model: browser)
-            case .downloads:
-                DownloadsView()
-            case .library:
-                LibraryView()
-            case .store:
-                StoreView(store: store) { selectedTab = .downloads }
-            case .torrent:
-                TorrentView()
-            case .settings:
-                SettingsView(browser: browser)
+            GimmeBackground()
+            VStack(spacing: 0) {
+                // Only the selected tab is in the hierarchy. Keeping
+                // all visited tabs alive meant Downloads/Library/
+                // Store/Settings bodies re-rendered on every progress
+                // publish even while hidden, and resume repainted six
+                // glass-heavy hierarchies. The WKWebView itself lives
+                // in BrowserModel, so the page survives tab switches
+                // without keeping BrowserView mounted.
+                Group {
+                    switch selectedTab {
+                    case .browser:
+                        BrowserView(model: browser)
+                    case .downloads:
+                        DownloadsView()
+                    case .library:
+                        LibraryView()
+                    case .store:
+                        StoreView(store: store) { selectedTab = .downloads }
+                    case .torrent:
+                        TorrentView()
+                    case .settings:
+                        SettingsView(browser: browser)
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                if !keyboardVisible {
+                    GimmeTabBar(selectedTab: $selectedTab)
+                }
             }
         }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            if !keyboardVisible {
-                GimmeTabBar(selectedTab: $selectedTab)
-            }
-        }
-        // No animation/transition on the bar: animating a safeAreaInset
-        // in/out relayouts the whole tab on every keyboard toggle and
-        // could leave it stuck mid-transition. didHide + tab/scene
+        // No animation/transition on the bar: animating it in/out
+        // relayouts the whole tab on every keyboard toggle and could
+        // leave it stuck mid-transition. didHide + tab/scene
         // resets cover the cases where willHide never fires (web-view
         // keyboard, tab switch with keyboard up, LiveContainer).
         .onReceive(NotificationCenter.default.publisher(

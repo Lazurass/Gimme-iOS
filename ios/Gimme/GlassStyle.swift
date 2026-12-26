@@ -118,6 +118,7 @@ private struct GimmeGlassModifier<S: Shape>: ViewModifier {
                     .background(solidStyle, in: shape)
                     .overlay {
                         shape.stroke(Color.primary.opacity(0.14), lineWidth: 1)
+                            .allowsHitTesting(false)
                     }
             }
         } else {
@@ -125,6 +126,7 @@ private struct GimmeGlassModifier<S: Shape>: ViewModifier {
                 .background(solidStyle, in: shape)
                 .overlay {
                     shape.stroke(Color.primary.opacity(0.08), lineWidth: 1)
+                        .allowsHitTesting(false)
                 }
         }
     }
@@ -160,6 +162,7 @@ private struct GimmeCardModifier<S: Shape>: ViewModifier {
             .background(fill, in: shape)
             .overlay {
                 shape.stroke(Color.primary.opacity(0.09), lineWidth: 1)
+                    .allowsHitTesting(false)
             }
     }
 

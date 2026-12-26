@@ -73,7 +73,8 @@ struct SettingsView: View {
                                         .foregroundStyle(appColorRaw == option.rawValue
                                                          ? Color.primary : Color.secondary)
                                 }
-                                .frame(maxWidth: .infinity)
+                                .frame(maxWidth: .infinity, minHeight: 44)
+                                .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
                             .accessibilityLabel(option.label)
@@ -323,6 +324,8 @@ struct SettingsView: View {
                             .background(Color.white, in: Circle())
                             .fixedSize()
                         }
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
                     }
                     LabeledContent {
                         Text(versionText)
@@ -337,6 +340,7 @@ struct SettingsView: View {
                 }
             }
             .scrollContentBackground(.hidden)
+            .contentMargins(.bottom, GimmeLayout.tabBarClearance, for: .scrollContent)
             .background(GimmeBackground())
             .navigationTitle("Settings")
             .sheet(isPresented: $showingWifiTransfer) {

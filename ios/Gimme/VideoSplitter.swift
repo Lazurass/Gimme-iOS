@@ -244,11 +244,13 @@ struct VideoSplitSheet: View {
                 } label: {
                     Label("Choose from Photos", systemImage: "photo.on.rectangle")
                 }
+                .disabled(picking)
                 Button {
                     showingFileImporter = true
                 } label: {
                     Label("Choose from Files", systemImage: "folder")
                 }
+                .disabled(picking)
                 if picking {
                     HStack(spacing: 10) {
                         ProgressView().tint(accent)
@@ -301,6 +303,7 @@ struct VideoSplitSheet: View {
                         Label("Choose a different video",
                               systemImage: "arrow.triangle.2.circlepath")
                     }
+                    .disabled(picking)
                     if picking {
                         HStack(spacing: 10) {
                             ProgressView().tint(accent)
@@ -321,6 +324,7 @@ struct VideoSplitSheet: View {
                 }
             }
             .pickerStyle(.segmented)
+            .disabled(exporting)
 
             if mode == .length {
                 let presets: [(label: String, seconds: Double)] = [
@@ -346,6 +350,7 @@ struct VideoSplitSheet: View {
                     HStack {
                         TextField("Seconds per part", text: $customText)
                             .keyboardType(.decimalPad)
+                            .disabled(exporting)
                         Text("seconds").foregroundStyle(.secondary)
                     }
                     if customSeconds == nil {
@@ -356,6 +361,7 @@ struct VideoSplitSheet: View {
                 }
             } else {
                 Stepper("\(partsCount) parts", value: $partsCount, in: 2...100)
+                    .disabled(exporting)
             }
         }
     }
@@ -366,11 +372,11 @@ struct VideoSplitSheet: View {
             Text(label)
                 .font(.subheadline.weight(.semibold))
                 .lineLimit(1)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 9)
+                .frame(maxWidth: .infinity, minHeight: 44)
                 .foregroundStyle(selected ? Color.white : Color.primary)
                 .gimmeGlassCapsule(tint: selected ? accent : nil,
                                    interactive: true)
+                .contentShape(Capsule())
         }
         .buttonStyle(.plain)
         .disabled(exporting)
@@ -449,7 +455,8 @@ struct VideoSplitSheet: View {
                             : "Split Video",
                           systemImage: "scissors")
                         .font(.headline)
-                        .frame(maxWidth: .infinity)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(accent)

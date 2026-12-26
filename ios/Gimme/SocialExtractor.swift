@@ -1026,6 +1026,8 @@ struct SocialPickerSheet: View {
                                 Image(systemName: "arrow.down.circle.fill")
                                     .foregroundStyle(accent)
                             }
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
                         }
                     }
                 }

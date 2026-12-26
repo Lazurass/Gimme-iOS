@@ -34,17 +34,29 @@ struct ExtractSheet: View {
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
-                    Button("Done") { dismiss() }
-                        .buttonStyle(.borderedProminent)
-                        .tint(accent)
+                    Button {
+                        dismiss()
+                    } label: {
+                        Text("Done")
+                            .frame(minWidth: 88, minHeight: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(accent)
                 } else if let errorText {
                     Text(errorText)
                         .font(.subheadline)
                         .foregroundStyle(.red)
                         .multilineTextAlignment(.center)
-                    Button("Close") { dismiss() }
-                        .buttonStyle(.borderedProminent)
-                        .tint(accent)
+                    Button {
+                        dismiss()
+                    } label: {
+                        Text("Close")
+                            .frame(minWidth: 88, minHeight: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(accent)
                 } else {
                     if let fraction {
                         ProgressView(value: fraction).tint(accent)
@@ -56,7 +68,13 @@ struct ExtractSheet: View {
                         .foregroundStyle(.secondary)
                         .lineLimit(2)
                         .truncationMode(.middle)
-                    Button("Cancel", role: .destructive) { control.cancel() }
+                    Button(role: .destructive) {
+                        control.cancel()
+                    } label: {
+                        Text("Cancel")
+                            .frame(minWidth: 88, minHeight: 44)
+                            .contentShape(Rectangle())
+                    }
                 }
             }
             .padding(24)
@@ -173,6 +191,9 @@ struct ChecksumSheet: View {
                 } label: {
                     Label("Copy", systemImage: "doc.on.doc")
                         .font(.caption)
+                        .frame(minWidth: 44, minHeight: 44,
+                               alignment: .trailing)
+                        .contentShape(Rectangle())
                 }
             }
             Text(value)
@@ -232,6 +253,7 @@ struct AudioExtractSheet: View {
     @State private var resultText: String?
     @State private var errorText: String?
     @State private var started = false
+    @State private var exportSession: AVAssetExportSession?
 
     var body: some View {
         NavigationStack {
@@ -249,22 +271,42 @@ struct AudioExtractSheet: View {
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
-                    Button("Done") { dismiss() }
-                        .buttonStyle(.borderedProminent)
-                        .tint(accent)
+                    Button {
+                        dismiss()
+                    } label: {
+                        Text("Done")
+                            .frame(minWidth: 88, minHeight: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(accent)
                 } else if let errorText {
                     Text(errorText)
                         .font(.subheadline)
                         .foregroundStyle(.red)
                         .multilineTextAlignment(.center)
-                    Button("Close") { dismiss() }
-                        .buttonStyle(.borderedProminent)
-                        .tint(accent)
+                    Button {
+                        dismiss()
+                    } label: {
+                        Text("Close")
+                            .frame(minWidth: 88, minHeight: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(accent)
                 } else {
                     ProgressView(value: progress).tint(accent)
                     Text("Extracting audio (.m4a)… \(Int(progress * 100))%")
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                    Button(role: .destructive) {
+                        exportSession?.cancelExport()
+                    } label: {
+                        Text("Cancel")
+                            .frame(minWidth: 88, minHeight: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .disabled(exportSession == nil)
                 }
             }
             .padding(24)
@@ -300,6 +342,7 @@ struct AudioExtractSheet: View {
                     DownloadManager.dedupedFilename(base + ".m4a", in: folder)
                 }
                 let output = folder.appendingPathComponent(outputName)
+                exportSession = session
                 session.outputURL = output
                 session.outputFileType = .m4a
                 let timer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { _ in
@@ -317,9 +360,12 @@ struct AudioExtractSheet: View {
                     onDone()
                 } else {
                     try? FileManager.default.removeItem(at: output)
-                    errorText = session.error?.localizedDescription
-                        ?? "Audio extraction failed."
+                    errorText = session.status == .cancelled
+                        ? "Cancelled."
+                        : (session.error?.localizedDescription
+                            ?? "Audio extraction failed.")
                 }
+                exportSession = nil
             } catch {
                 errorText = error.localizedDescription
             }

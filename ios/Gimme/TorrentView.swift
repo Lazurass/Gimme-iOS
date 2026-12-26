@@ -81,6 +81,7 @@ struct TorrentView: View {
             }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
+            .contentMargins(.bottom, GimmeLayout.tabBarClearance, for: .scrollContent)
             .background(GimmeBackground())
             .navigationTitle("Torrent")
             .sheet(isPresented: $showingImporter) {
@@ -138,6 +139,7 @@ struct TorrentView: View {
                 }
             }
             .pickerStyle(.segmented)
+            .frame(minHeight: 44)
             Text(mode.caption)
                 .font(.footnote)
                 .foregroundStyle(.secondary)
@@ -165,18 +167,31 @@ struct TorrentView: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 16)
             .gimmeGlass(cornerRadius: 24, tint: accent, interactive: true)
+            .contentShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
         }
         .buttonStyle(.plain)
     }
 
     private var magnetBar: some View {
         HStack(spacing: 10) {
-            Image(systemName: "link")
-                .font(.body.weight(.semibold))
-                .foregroundStyle(accent)
+            Button {
+                if let pasted = UIPasteboard.general.string {
+                    magnetText = pasted.trimmingCharacters(in: .whitespacesAndNewlines)
+                } else {
+                    message = "Nothing on the clipboard to paste."
+                }
+            } label: {
+                Image(systemName: "link")
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(accent)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Paste from clipboard")
             TextField("Paste magnet link", text: $magnetText)
                 .lineLimit(1)
-                .frame(maxWidth: .infinity)
+                .frame(maxWidth: .infinity, minHeight: 44)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .submitLabel(.go)
@@ -189,6 +204,7 @@ struct TorrentView: View {
                     .foregroundStyle(.white)
                     .frame(width: 44, height: 44)
                     .background(accent, in: Circle())
+                    .contentShape(Circle())
             }
             .buttonStyle(.plain)
             .fixedSize()
@@ -197,7 +213,9 @@ struct TorrentView: View {
             .disabled(magnetText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             .opacity(magnetText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 0.4 : 1)
         }
-        .padding(.leading, 16)
+        // Leading 8 (was 16): paste button is 44 wide, so the icon's
+        // visual center stays where the static icon sat.
+        .padding(.leading, 8)
         .padding(.trailing, 6)
         .padding(.vertical, 6)
         .gimmeGlass(cornerRadius: 28)
@@ -308,6 +326,8 @@ private struct TorrentRow: View {
                       ? "pause.circle.fill" : "play.circle.fill")
                     .font(.title2)
                     .foregroundStyle(accent)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .fixedSize()
