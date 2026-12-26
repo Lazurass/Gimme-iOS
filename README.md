@@ -1,6 +1,10 @@
-<p align="center"><img src="assets/logo.png" width="180" alt="Gimme logo"></p>
+<p align="center"><img src="assets/logo.png" width="260" alt="Gimme logo"></p>
 
-# Gimme
+<h1 align="center">Gimme - iOS Downloader</h1>
+
+<p align="center">Browse anything, tap <b>Download</b>, keep the file. Background downloads, torrents, ZIP stream-extract, Liquid Glass.</p>
+
+<p align="center"><a href="https://github.com/Lazurass/Gimme-iOS/releases">Releases</a> · <a href="https://github.com/Lazurass/Gimme-iOS/issues">Issues</a></p>
 
 A native iOS background downloader with a Liquid Glass interface (neutral
 black/white/gray, purple accent). Browse any site in the built-in browser,
