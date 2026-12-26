@@ -60,6 +60,11 @@ final class DownloadManager: NSObject, ObservableObject {
     private var pendingProgress: [UUID: (written: Int64, expected: Int64)] = [:]
     private var progressFlushScheduled: Set<UUID> = []
     private var lastLiveActivityRefresh = Date.distantPast
+    private var resumeWorkItem: DispatchWorkItem?
+    /// Delegate-side progress gate (see didWriteData): last time a
+    /// progress callback was allowed onto the main queue, per download.
+    private let progressGateLock = NSLock()
+    private var lastDelegateProgress: [UUID: Date] = [:]
     private let saveQueue = DispatchQueue(label: "com.lazurass.gimme.save",
                                           qos: .utility)
     // Storage stats are read from view bodies; cache briefly so a render
@@ -155,11 +160,21 @@ final class DownloadManager: NSObject, ObservableObject {
         NotificationCenter.default.addObserver(
             forName: UIApplication.didBecomeActiveNotification,
             object: nil, queue: .main) { [weak self] _ in
-            // Let the resume frame paint before queue/Live Activity work.
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
+            // Resume must be a near-no-op for the first second: the
+            // freeze on reopen was everything landing on the resume
+            // frame at once. Coalesce rapid foreground/background
+            // flips into one deferred pass.
+            guard let self else { return }
+            self.resumeWorkItem?.cancel()
+            let work = DispatchWorkItem { [weak self] in
+                guard UIApplication.shared.applicationState == .active
+                else { return }
                 self?.startNextIfNeeded()
                 self?.refreshLiveActivity()
             }
+            self.resumeWorkItem = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.2,
+                                          execute: work)
         }
     }
 
@@ -485,7 +500,7 @@ final class DownloadManager: NSObject, ObservableObject {
 
     func downloadsFolderSize() -> Int64 {
         if let cached = cachedFolderSize,
-           Date().timeIntervalSince(cached.date) < 2 {
+           Date().timeIntervalSince(cached.date) < 10 {
             return cached.value
         }
         let value = scanCurrentFolder().reduce(0) { $0 + $1.size }
@@ -725,7 +740,7 @@ final class DownloadManager: NSObject, ObservableObject {
 
     func freeSpace() -> Int64 {
         if let cached = cachedFreeSpace,
-           Date().timeIntervalSince(cached.date) < 2 {
+           Date().timeIntervalSince(cached.date) < 10 {
             return cached.value
         }
         let attrs = try? FileManager.default.attributesOfFileSystem(forPath: Self.documentsURL.path)
@@ -768,6 +783,11 @@ final class DownloadManager: NSObject, ObservableObject {
     // MARK: - Queue engine (main queue only)
 
     private func startNextIfNeeded() {
+        // Nothing queued/scheduled = nothing to do; the 30s timer and
+        // resume pass must not publish/re-render for no reason.
+        guard records.contains(where: {
+            $0.state == .queued || $0.state == .scheduled
+        }) else { return }
         // Scheduler gate: outside the window, queued downloads park as
         // .scheduled (unless manually overridden with Start Now).
         if scheduleEnabled, !isWithinScheduleWindow() {
@@ -931,7 +951,7 @@ final class DownloadManager: NSObject, ObservableObject {
     /// invalidates observers even for an identical value).
     private func setSpeed(_ value: Double, for id: UUID) {
         if let old = speeds[id], old > 0,
-           abs(value - old) / old < 0.02 {
+           abs(value - old) / old < 0.05 {
             return
         }
         speeds[id] = value
@@ -1430,20 +1450,33 @@ extension DownloadManager: URLSessionDownloadDelegate {
                     totalBytesExpectedToWrite: Int64) {
         guard let raw = downloadTask.taskDescription,
               let id = UUID(uuidString: raw) else { return }
+        // Gate BEFORE hopping to main: while backgrounded, didWriteData
+        // callbacks pile up on the delegate queue and then flood the
+        // main queue on resume — that backlog was the reopen freeze.
+        // Drop intermediate values here; the next chunk (or completion)
+        // carries the current total.
+        progressGateLock.lock()
+        let gateNow = Date()
+        if let last = lastDelegateProgress[id],
+           gateNow.timeIntervalSince(last) < 0.5 {
+            progressGateLock.unlock()
+            return
+        }
+        lastDelegateProgress[id] = gateNow
+        progressGateLock.unlock()
         DispatchQueue.main.async { [weak self] in
             guard let self,
                   self.records.contains(where: { $0.id == id && $0.state == .downloading }) else { return }
-            // Throttle publishing to ~4/s per download (trailing flush
-            // below keeps the last value); unthrottled, this re-rendered
-            // the whole UI on every network chunk.
+            // Throttle publishing to ~2/s per download (trailing flush
+            // below keeps the last value).
             let now = Date()
             if let last = self.lastProgressPublish[id],
-               now.timeIntervalSince(last) < 0.25 {
+               now.timeIntervalSince(last) < 0.5 {
                 self.pendingProgress[id] = (totalBytesWritten,
                                             totalBytesExpectedToWrite)
                 if !self.progressFlushScheduled.contains(id) {
                     self.progressFlushScheduled.insert(id)
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
                         guard let self else { return }
                         self.progressFlushScheduled.remove(id)
                         guard let pending = self.pendingProgress.removeValue(forKey: id),

@@ -74,6 +74,11 @@ struct BrowserView: View {
             } message: {
                 Text(model.alertMessage ?? "")
             }
+            .onAppear {
+                if addressText.isEmpty {
+                    addressText = model.currentURL?.absoluteString ?? ""
+                }
+            }
             .onChange(of: model.currentURL) { _, newValue in
                 if !addressFocused {
                     addressText = newValue?.absoluteString ?? ""
@@ -287,7 +292,7 @@ struct BrowserView: View {
                                     Spacer(minLength: 0)
                                 }
                                 .padding(14)
-                                .gimmeGlass(cornerRadius: 18, interactive: true)
+                                .gimmeCard(cornerRadius: 18)
                             }
                         }
                     }

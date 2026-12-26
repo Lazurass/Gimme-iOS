@@ -142,7 +142,7 @@ struct LibraryView: View {
                                 .font(.subheadline.weight(.semibold))
                                 .padding(.horizontal, 14)
                                 .padding(.vertical, 9)
-                                .gimmeGlassCapsule(interactive: true)
+                                .gimmeCardCapsule()
                         }
                         .buttonStyle(.plain)
                         Button {
@@ -152,7 +152,7 @@ struct LibraryView: View {
                                 .font(.subheadline.weight(.semibold))
                                 .padding(.horizontal, 14)
                                 .padding(.vertical, 9)
-                                .gimmeGlassCapsule(interactive: true)
+                                .gimmeCardCapsule()
                         }
                         .buttonStyle(.plain)
                         Button {
@@ -162,7 +162,7 @@ struct LibraryView: View {
                                 .font(.subheadline.weight(.semibold))
                                 .padding(.horizontal, 14)
                                 .padding(.vertical, 9)
-                                .gimmeGlassCapsule(interactive: true)
+                                .gimmeCardCapsule()
                         }
                         .buttonStyle(.plain)
                     }
@@ -324,8 +324,7 @@ struct LibraryView: View {
                         .padding(.vertical, 9)
                         .foregroundStyle(category == option ? Color.white : Color.primary)
                         .fixedSize(horizontal: true, vertical: false)
-                        .gimmeGlassCapsule(tint: category == option ? accent : nil,
-                                           interactive: true)
+                        .gimmeCardCapsule(tint: category == option ? accent : nil)
                     }
                     .buttonStyle(.plain)
                 }
@@ -554,7 +553,7 @@ private struct LibraryCard: View {
                 .minimumScaleFactor(0.8)
         }
         .padding(12)
-        .gimmeGlass(cornerRadius: 22)
+        .gimmeCard(cornerRadius: 22)
         .contentShape(Rectangle())
     }
 }
@@ -570,7 +569,8 @@ private enum ThumbnailCache {
 private struct ThumbnailView: View {
     @Environment(\.gimmeAccent) private var accent
     let item: LibraryItem
-    @EnvironmentObject private var manager: DownloadManager
+    // Not @EnvironmentObject: every thumbnail subscribing to the manager
+    // re-rendered the whole grid on each download-progress publish.
     @State private var image: UIImage?
 
     var body: some View {
@@ -613,7 +613,7 @@ private struct ThumbnailView: View {
             image = cached
             return
         }
-        manager.beginAccessForFile()
+        DownloadManager.shared.beginAccessForFile()
         let loaded: UIImage?
         switch item.category {
         case .images:

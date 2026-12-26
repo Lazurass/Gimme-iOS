@@ -33,8 +33,12 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
 @main
 struct GimmeApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
-    @StateObject private var manager = DownloadManager.shared
-    @StateObject private var torrents = TorrentManager.shared
+    // No @StateObject managers here: subscribing at App level
+    // re-evaluated the whole scene on every progress publish.
+    init() {
+        URLCache.shared = URLCache(memoryCapacity: 32 * 1024 * 1024,
+                                   diskCapacity: 128 * 1024 * 1024)
+    }
     @AppStorage("gimmeAppearance") private var appearanceRaw = GimmeAppearance.liquidGlass.rawValue
     @AppStorage("gimmeAppColor") private var appColorRaw = GimmeAppColor.purple.rawValue
     @AppStorage("gimmeColorScheme") private var colorSchemeRaw = "system"
@@ -66,8 +70,8 @@ struct GimmeApp: App {
     var body: some Scene {
         WindowGroup {
             ContentView()
-                .environmentObject(manager)
-                .environmentObject(torrents)
+                .environmentObject(DownloadManager.shared)
+                .environmentObject(TorrentManager.shared)
                 .environment(\.gimmeAccent, accent)
                 .environment(\.gimmeAppearance, appearance)
                 .preferredColorScheme(effectiveColorScheme)

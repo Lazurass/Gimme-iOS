@@ -534,7 +534,7 @@ struct DownloadsView: View {
                 .layoutPriority(1)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 7)
-                .gimmeGlassCapsule()
+                .gimmeCardCapsule()
             }
             HStack(alignment: .center) {
                 Text(Format.speedOrZero(stats.totalSpeed))
@@ -633,7 +633,7 @@ struct DownloadsView: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 9)
         .fixedSize(horizontal: true, vertical: false)
-        .gimmeGlass(cornerRadius: 16)
+        .gimmeCard(cornerRadius: 16)
     }
 
     /// Completions per day for the last 7 days, oldest first.
@@ -682,7 +682,7 @@ struct DownloadsView: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 9)
         .fixedSize(horizontal: true, vertical: false)
-        .gimmeGlass(cornerRadius: 16)
+        .gimmeCard(cornerRadius: 16)
     }
 
     // MARK: - Transfers header / filters / empty / footer
@@ -761,8 +761,7 @@ struct DownloadsView: View {
                         .padding(.vertical, 9)
                         .foregroundStyle(filter == option ? Color.white : Color.primary)
                         .fixedSize(horizontal: true, vertical: false)
-                        .gimmeGlassCapsule(tint: filter == option ? accent : nil,
-                                           interactive: true)
+                        .gimmeCardCapsule(tint: filter == option ? accent : nil)
                     }
                     .buttonStyle(.plain)
                 }
@@ -975,7 +974,7 @@ private struct DownloadRow: View, Equatable {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 12)
-        .gimmeGlass(cornerRadius: 20)
+        .gimmeCard(cornerRadius: 20)
         .contentShape(Rectangle())
     }
 

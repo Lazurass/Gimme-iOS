@@ -316,7 +316,7 @@ private struct TorrentRow: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 12)
-        .gimmeGlass(cornerRadius: 20)
+        .gimmeCard(cornerRadius: 20)
     }
 
     private var detailText: String {

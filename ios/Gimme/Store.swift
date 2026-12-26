@@ -501,7 +501,9 @@ final class StoreManager: ObservableObject {
     func refreshAll() async {
         guard !isRefreshingAll, !states.isEmpty else { return }
         isRefreshingAll = true
-        for index in states.indices { states[index].isLoading = true }
+        var loading = states
+        for index in loading.indices { loading[index].isLoading = true }
+        states = loading
         let sources = states.map { $0.source }
         await withTaskGroup(of: (UUID, FetchOutcome).self) { group in
             for source in sources {
@@ -708,7 +710,8 @@ final class StoreManager: ObservableObject {
 
 struct StoreView: View {
     @Environment(\.gimmeAccent) private var accent
-    @EnvironmentObject private var manager: DownloadManager
+    // Not @EnvironmentObject: subscribing re-rendered the whole app list
+    // on every download-progress publish.
     @ObservedObject var store: StoreManager
     var onDownloadStarted: () -> Void
 
@@ -716,6 +719,7 @@ struct StoreView: View {
     @State private var selectedSourceID: UUID?
     @State private var showSources = false
     @State private var detailApp: StoreApp?
+    @State private var renderLimit = 120
 
     private var visibleApps: [StoreApp] {
         var apps = store.allApps
@@ -750,6 +754,13 @@ struct StoreView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
+                // Sheet up: render nothing behind it. Rebuilding the
+                // (potentially thousands-long) app list on every manager
+                // publish during sheet presentation froze the app when
+                // tapping the top-left Sources button.
+                if showSources {
+                    Color.clear.frame(height: 1)
+                } else {
                 LazyVStack(alignment: .leading, spacing: 14) {
                     sourceChips
                     errorBanners
@@ -766,6 +777,7 @@ struct StoreView: View {
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 12)
+                }
             }
             .background(GimmeBackground())
             .navigationTitle("Store")
@@ -795,12 +807,15 @@ struct StoreView: View {
             }
             .sheet(isPresented: $showSources) {
                 StoreSourcesSheet(store: store)
+                    .presentationDetents([.large])
             }
             .sheet(item: $detailApp) { app in
                 StoreAppDetailSheet(app: app,
                                     onDownloadStarted: onDownloadStarted)
             }
             .task { await store.loadIfNeeded() }
+            .onChange(of: searchText) { _, _ in renderLimit = 120 }
+            .onChange(of: selectedSourceID) { _, _ in renderLimit = 120 }
         }
     }
 
@@ -823,7 +838,7 @@ struct StoreView: View {
                         .font(.subheadline.weight(.semibold))
                         .padding(.horizontal, 14)
                         .padding(.vertical, 8)
-                        .gimmeGlassCapsule()
+                        .gimmeCardCapsule()
                 }
                 .buttonStyle(.plain)
             }
@@ -840,7 +855,7 @@ struct StoreView: View {
                 .padding(.horizontal, 14)
                 .padding(.vertical, 8)
                 .foregroundStyle(selected ? Color.white : Color.primary)
-                .gimmeGlassCapsule(tint: selected ? accent : nil)
+                .gimmeCardCapsule(tint: selected ? accent : nil)
         }
         .buttonStyle(.plain)
     }
@@ -865,7 +880,7 @@ struct StoreView: View {
                 .font(.subheadline.weight(.semibold))
             }
             .padding(14)
-            .gimmeGlass(cornerRadius: 18)
+            .gimmeCard(cornerRadius: 18)
         }
     }
 
@@ -934,7 +949,7 @@ struct StoreView: View {
                             }
                             .frame(width: 150, alignment: .leading)
                             .padding(14)
-                            .gimmeGlass(cornerRadius: 22)
+                            .gimmeCard(cornerRadius: 22)
                         }
                         .buttonStyle(.plain)
                     }
@@ -954,7 +969,7 @@ struct StoreView: View {
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.secondary)
             }
-            ForEach(visibleApps) { app in
+            ForEach(Array(visibleApps.prefix(renderLimit))) { app in
                 StoreAppRow(app: app) {
                     detailApp = app
                 } onGet: {
@@ -963,11 +978,20 @@ struct StoreView: View {
                     }
                 }
             }
+            if visibleApps.count > renderLimit {
+                Button("Show More (\(visibleApps.count - renderLimit) more)") {
+                    renderLimit += 200
+                }
+                .font(.subheadline.weight(.semibold))
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 12)
+                .gimmeCardCapsule()
+            }
         }
     }
 
     private func download(app: StoreApp, version: StoreVersion) {
-        if manager.addDownload(url: version.downloadURL,
+        if DownloadManager.shared.addDownload(url: version.downloadURL,
                                suggestedName: app.ipaFilename(for: version),
                                allowDuplicate: true) {
             onDownloadStarted()
@@ -1012,13 +1036,13 @@ private struct StoreAppRow: View {
                     .padding(.horizontal, 18)
                     .padding(.vertical, 7)
                     .foregroundStyle(.white)
-                    .gimmeGlassCapsule(tint: app.tintColor ?? accent)
+                    .gimmeCardCapsule(tint: app.tintColor ?? accent)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Download \(app.name)")
         }
         .padding(12)
-        .gimmeGlass(cornerRadius: 22)
+        .gimmeCard(cornerRadius: 22)
     }
 
     private func versionLine(_ version: StoreVersion) -> String {
@@ -1029,29 +1053,54 @@ private struct StoreAppRow: View {
     }
 }
 
+/// Icon cache: AsyncImage re-fetched/re-decoded repo icons as rows
+/// recycled during scroll (hundreds of apps in a big source).
+private enum StoreIconCache {
+    static let shared: NSCache<NSURL, UIImage> = {
+        let cache = NSCache<NSURL, UIImage>()
+        cache.countLimit = 300
+        return cache
+    }()
+}
+
 struct StoreIconView: View {
     @Environment(\.gimmeAccent) private var accent
     let url: URL?
     var size: CGFloat
     var name: String
+    @State private var image: UIImage?
 
     var body: some View {
         Group {
-            if let url {
-                AsyncImage(url: url) { phase in
-                    switch phase {
-                    case .success(let image):
-                        image.resizable().scaledToFill()
-                    default:
-                        placeholder
-                    }
-                }
+            if let image {
+                Image(uiImage: image).resizable().scaledToFill()
             } else {
                 placeholder
             }
         }
         .frame(width: size, height: size)
         .clipShape(RoundedRectangle(cornerRadius: size * 0.24, style: .continuous))
+        .task(id: url) {
+            guard let url else { return }
+            if let cached = StoreIconCache.shared.object(forKey: url as NSURL) {
+                image = cached
+                return
+            }
+            image = nil
+            var request = URLRequest(url: url)
+            request.cachePolicy = .returnCacheDataElseLoad
+            guard let (data, _) = try? await URLSession.shared.data(for: request)
+            else { return }
+            // Decode off-main: full-size icon decode in the view task
+            // (main actor) stalled scrolling/sheet presentation.
+            let loaded = await Task.detached(priority: .utility) {
+                UIImage(data: data)?.preparingThumbnail(
+                    of: CGSize(width: 180, height: 180))
+            }.value
+            guard let loaded else { return }
+            StoreIconCache.shared.setObject(loaded, forKey: url as NSURL)
+            if !Task.isCancelled { image = loaded }
+        }
     }
 
     private var placeholder: some View {
@@ -1313,7 +1362,7 @@ struct StoreAppDetailSheet: View {
                 }
             }
             .padding(.horizontal, 14)
-            .gimmeGlass(cornerRadius: 20)
+            .gimmeCard(cornerRadius: 20)
         }
     }
 
@@ -1338,7 +1387,7 @@ struct StoreAppDetailSheet: View {
     }
 
     private func download(_ version: StoreVersion) {
-        if manager.addDownload(url: version.downloadURL,
+        if DownloadManager.shared.addDownload(url: version.downloadURL,
                                suggestedName: app.ipaFilename(for: version),
                                allowDuplicate: true) {
             dismiss()

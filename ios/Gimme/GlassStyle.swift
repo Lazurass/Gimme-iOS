@@ -144,7 +144,48 @@ private struct GimmeGlassModifier<S: Shape>: ViewModifier {
     }
 }
 
+/// Cheap solid card for repeated rows/cells/chips. Real Liquid Glass
+/// (`.glassEffect`) and frosted materials are per-element blur/refraction
+/// passes: one per list row made scrolling and resume visibly lag,
+/// especially with every visited tab kept alive. Glass stays on the tab
+/// bar, toolbars, and the few big header cards only.
+private struct GimmeCardModifier<S: Shape>: ViewModifier {
+    let shape: S
+    var tint: Color? = nil
+
+    @Environment(\.gimmeAppearance) private var appearance
+
+    func body(content: Content) -> some View {
+        content
+            .background(fill, in: shape)
+            .overlay {
+                shape.stroke(Color.primary.opacity(0.09), lineWidth: 1)
+            }
+    }
+
+    private var fill: AnyShapeStyle {
+        if let tint { return AnyShapeStyle(tint) }
+        if appearance == .purple {
+            return AnyShapeStyle(Color.gimmePurple.opacity(0.16))
+        }
+        return AnyShapeStyle(Color(.secondarySystemBackground).opacity(0.72))
+    }
+}
+
 extension View {
+    /// Solid card surface for list rows / grid cells (no blur pass).
+    func gimmeCard(cornerRadius: CGFloat = 20, tint: Color? = nil) -> some View {
+        modifier(GimmeCardModifier(
+            shape: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous),
+            tint: tint
+        ))
+    }
+
+    /// Solid capsule for chips / small pill buttons in lists.
+    func gimmeCardCapsule(tint: Color? = nil) -> some View {
+        modifier(GimmeCardModifier(shape: Capsule(), tint: tint))
+    }
+
     /// Rounded-rectangle glass surface (cards, fields).
     func gimmeGlass(cornerRadius: CGFloat = 20,
                     tint: Color? = nil,
