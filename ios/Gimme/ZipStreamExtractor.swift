@@ -503,7 +503,7 @@ private final class RangeFetcher: NSObject, URLSessionDataDelegate {
 
     private func perform(start: Int64, length: Int64,
                          onChunk: @escaping (Data) throws -> Void,
-                         onResponse: ((HTTPURLResponse) -> Void)? = nil) async throws {
+                         onResponse: (@escaping (HTTPURLResponse) -> Void)? = nil) async throws {
         guard length > 0 else { return }
         try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Void, Error>) in
             queue.async { [weak self] in
