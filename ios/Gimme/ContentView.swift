@@ -6,13 +6,35 @@ extension Color {
     static let gimmePurple = Color(red: 0x7C / 255.0, green: 0x3A / 255.0, blue: 0xED / 255.0)
 }
 
-private enum AppTab: Hashable {
+private enum AppTab: Hashable, CaseIterable {
     case browser
     case downloads
     case library
     case store
     case torrent
     case settings
+
+    var icon: String {
+        switch self {
+        case .browser: return "safari"
+        case .downloads: return "arrow.down.circle.fill"
+        case .library: return "folder.fill"
+        case .store: return "storefront.fill"
+        case .torrent: return "globe"
+        case .settings: return "gearshape.fill"
+        }
+    }
+
+    var label: String {
+        switch self {
+        case .browser: return "Browser"
+        case .downloads: return "Downloads"
+        case .library: return "Library"
+        case .store: return "Store"
+        case .torrent: return "Torrent"
+        case .settings: return "Settings"
+        }
+    }
 }
 
 struct ContentView: View {
@@ -26,54 +48,41 @@ struct ContentView: View {
     @StateObject private var social = SocialCoordinator()
     @StateObject private var store = StoreManager()
     @State private var pendingDuplicate: (url: URL, headers: [String: String], name: String)?
+    /// Tabs are built lazily on first visit and kept alive afterwards.
+    /// Building all six at launch (Store cache parse, Library scan,
+    /// Settings form…) blocked the first frame and watchdog-killed the
+    /// app on reopen; stock TabView also collapses 6 tabs into "More".
+    @State private var visitedTabs: Set<AppTab> = [.browser]
+    @State private var keyboardVisible = false
+    @Environment(\.gimmeAccent) private var accent
 
     var body: some View {
-        TabView(selection: $selectedTab) {
-            BrowserView(model: browser)
-                .tabItem {
-                    Image(systemName: "safari")
-                }
-                .accessibilityLabel("Browser")
-                .tag(AppTab.browser)
-
-            DownloadsView()
-                .tabItem {
-                    Image(systemName: "arrow.down.circle.fill")
-                }
-                .accessibilityLabel("Downloads")
-                .badge(manager.activeCount)
-                .tag(AppTab.downloads)
-
-            LibraryView()
-                .tabItem {
-                    Image(systemName: "folder.fill")
-                }
-                .accessibilityLabel("Library")
-                .tag(AppTab.library)
-
-            StoreView(store: store) {
-                selectedTab = .downloads
+        ZStack {
+            tabContent(.browser) { BrowserView(model: browser) }
+            tabContent(.downloads) { DownloadsView() }
+            tabContent(.library) { LibraryView() }
+            tabContent(.store) {
+                StoreView(store: store) { selectedTab = .downloads }
             }
-                .tabItem {
-                    Image(systemName: "storefront.fill")
-                }
-                .accessibilityLabel("Store")
-                .tag(AppTab.store)
-
-            TorrentView()
-                .tabItem {
-                    Image(systemName: "globe")
-                }
-                .accessibilityLabel("Torrent")
-                .badge(torrents.records.filter { $0.state == .queued }.count)
-                .tag(AppTab.torrent)
-
-            SettingsView(browser: browser)
-                .tabItem {
-                    Image(systemName: "gearshape.fill")
-                }
-                .accessibilityLabel("Settings")
-                .tag(AppTab.settings)
+            tabContent(.torrent) { TorrentView() }
+            tabContent(.settings) { SettingsView(browser: browser) }
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if !keyboardVisible {
+                tabBar
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(
+            for: UIResponder.keyboardWillShowNotification)) { _ in
+            withAnimation(.easeOut(duration: 0.2)) { keyboardVisible = true }
+        }
+        .onReceive(NotificationCenter.default.publisher(
+            for: UIResponder.keyboardWillHideNotification)) { _ in
+            withAnimation(.easeOut(duration: 0.2)) { keyboardVisible = false }
+        }
+        .onChange(of: selectedTab) { _, tab in
+            visitedTabs.insert(tab)
         }
         .environmentObject(social)
         .sheet(item: $social.result) { result in
@@ -123,7 +132,14 @@ struct ContentView: View {
             handleIncoming(url)
         }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active { checkClipboard() }
+            if phase == .active {
+                // Defer: reading the pasteboard during the launch/resume
+                // frame can stall (and pops the system paste banner over
+                // a black screen). Let the UI settle first.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
+                    checkClipboard()
+                }
+            }
         }
         .confirmationDialog(
             "Already downloaded / downloading",
@@ -168,6 +184,79 @@ struct ContentView: View {
         } message: {
             Text(clipboardLink ?? "")
         }
+    }
+
+
+    /// One tab's content: built on first visit, kept alive (state, scroll,
+    /// web view) but hidden + non-interactive while another tab is selected.
+    @ViewBuilder
+    private func tabContent<Content: View>(_ tab: AppTab,
+                                           @ViewBuilder content: () -> Content) -> some View {
+        if visitedTabs.contains(tab) || selectedTab == tab {
+            content()
+                .opacity(selectedTab == tab ? 1 : 0)
+                .allowsHitTesting(selectedTab == tab)
+                .accessibilityHidden(selectedTab != tab)
+                .zIndex(selectedTab == tab ? 1 : 0)
+        }
+    }
+
+    private func badgeCount(for tab: AppTab) -> Int {
+        switch tab {
+        case .downloads: return manager.activeCount
+        case .torrent: return torrents.records.filter { $0.state == .queued }.count
+        default: return 0
+        }
+    }
+
+    /// Custom Liquid Glass icon-only tab bar: all six tabs always visible
+    /// (stock TabView hides tabs 5-6 behind "More" on iPhone).
+    private var tabBar: some View {
+        HStack(spacing: 2) {
+            ForEach(AppTab.allCases, id: \.self) { tab in
+                Button {
+                    if selectedTab != tab {
+                        selectedTab = tab
+                    }
+                } label: {
+                    Image(systemName: tab.icon)
+                        .font(.system(size: 21, weight: .semibold))
+                        .foregroundStyle(selectedTab == tab ? accent : Color.primary.opacity(0.75))
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 50)
+                        .background {
+                            if selectedTab == tab {
+                                Capsule()
+                                    .fill(accent.opacity(0.18))
+                                    .padding(.horizontal, 2)
+                                    .padding(.vertical, 3)
+                            }
+                        }
+                        .overlay(alignment: .topTrailing) {
+                            let count = badgeCount(for: tab)
+                            if count > 0 {
+                                Text(count > 99 ? "99+" : "\(count)")
+                                    .font(.system(size: 11, weight: .bold))
+                                    .foregroundStyle(.white)
+                                    .padding(.horizontal, 5)
+                                    .padding(.vertical, 1)
+                                    .background(Color.red, in: Capsule())
+                                    .offset(x: -8, y: 2)
+                            }
+                        }
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(tab.label)
+                .accessibilityAddTraits(selectedTab == tab ? [.isSelected] : [])
+            }
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 5)
+        .gimmeGlassCapsule(interactive: true)
+        .padding(.horizontal, 14)
+        .padding(.top, 4)
+        .padding(.bottom, 4)
     }
 
     /// Clipboard watcher: on becoming active, prompt once per copied link.

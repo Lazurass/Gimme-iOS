@@ -252,7 +252,10 @@ final class TorrentManager: ObservableObject {
     init() {
         try? FileManager.default.createDirectory(at: Self.torrentsFolderURL,
                                                  withIntermediateDirectories: true)
-        if let data = try? Data(contentsOf: Self.recordsURL),
+        let size = (try? FileManager.default.attributesOfItem(
+            atPath: Self.recordsURL.path))?[.size] as? NSNumber
+        if (size?.int64Value ?? 0) <= 4 * 1024 * 1024,
+           let data = try? Data(contentsOf: Self.recordsURL),
            let decoded = try? JSONDecoder().decode([TorrentRecord].self, from: data) {
             records = decoded
         }

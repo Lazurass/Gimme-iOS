@@ -9,8 +9,11 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         // Touch the shared manager so the background session exists and can
         // receive events even when iOS relaunches us just for a download.
         _ = DownloadManager.shared
-        // Resume location keep-alive if it was left on (no prompt on launch).
-        _ = KeepAliveManager.shared
+        // Resume location keep-alive if it was left on (no prompt on
+        // launch) — deferred so location setup never blocks first frame.
+        DispatchQueue.main.async {
+            _ = KeepAliveManager.shared
+        }
         return true
     }
 

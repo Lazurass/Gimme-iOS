@@ -155,13 +155,20 @@ final class DownloadManager: NSObject, ObservableObject {
         NotificationCenter.default.addObserver(
             forName: UIApplication.didBecomeActiveNotification,
             object: nil, queue: .main) { [weak self] _ in
-            self?.startNextIfNeeded()
-            self?.refreshLiveActivity()
+            // Let the resume frame paint before queue/Live Activity work.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
+                self?.startNextIfNeeded()
+                self?.refreshLiveActivity()
+            }
         }
     }
 
     private static func loadRecords() -> [DownloadRecord] {
-        guard let data = try? Data(contentsOf: recordsURL),
+        // Cap: a corrupt/runaway records file must never stall launch.
+        let size = (try? FileManager.default.attributesOfItem(
+            atPath: recordsURL.path))?[.size] as? NSNumber
+        guard (size?.int64Value ?? 0) <= 16 * 1024 * 1024,
+              let data = try? Data(contentsOf: recordsURL),
               let decoded = try? JSONDecoder().decode([DownloadRecord].self, from: data) else {
             return []
         }
@@ -183,15 +190,24 @@ final class DownloadManager: NSObject, ObservableObject {
         session.getAllTasks { [weak self] allTasks in
             DispatchQueue.main.async {
                 guard let self else { return }
+                // Batch all record fix-ups into ONE @Published assignment.
+                // Mutating records[index] per record published + re-rendered
+                // every observing view per record during launch.
+                var updated = self.records
+                func mutate(_ id: UUID, _ change: (inout DownloadRecord) -> Void) {
+                    if let index = updated.firstIndex(where: { $0.id == id }) {
+                        change(&updated[index])
+                    }
+                }
                 var liveIDs: Set<UUID> = []
                 for task in allTasks {
                     guard let downloadTask = task as? URLSessionDownloadTask,
                           let raw = task.taskDescription,
                           let id = UUID(uuidString: raw),
-                          self.records.contains(where: { $0.id == id }) else { continue }
+                          updated.contains(where: { $0.id == id }) else { continue }
                     liveIDs.insert(id)
                     self.tasks[id] = downloadTask
-                    self.update(id) { record in
+                    mutate(id) { record in
                         record.state = .downloading
                         record.bytesDownloaded = downloadTask.countOfBytesReceived
                         if downloadTask.countOfBytesExpectedToReceive > 0 {
@@ -205,7 +221,7 @@ final class DownloadManager: NSObject, ObservableObject {
                         downloadTask.resume()
                     }
                 }
-                for record in self.records {
+                for record in updated {
                     switch record.state {
                     case .downloading where record.segmentState != nil
                         && !liveIDs.contains(record.id):
@@ -213,24 +229,20 @@ final class DownloadManager: NSObject, ObservableObject {
                         // killed, persisted segment offsets resume them.
                         if FileManager.default.fileExists(
                             atPath: self.partialFileURL(for: record.id).path) {
-                            self.update(record.id) { $0.state = .queued }
+                            mutate(record.id) { $0.state = .queued }
                         } else {
-                            self.update(record.id) {
+                            mutate(record.id) {
                                 $0.state = .failed
                                 $0.segmentState = nil
                                 $0.errorMessage = "Interrupted. Tap retry to download again."
                             }
                         }
                     case .downloading where !liveIDs.contains(record.id):
-                        // No live task. If the file is already here it finished
-                        // while we were away; otherwise it was interrupted.
-                        // (If iOS is about to deliver didFinish/didComplete for
-                        // it, those handlers will still mark it completed.)
                         if let url = self.fileURL(for: record),
                            FileManager.default.fileExists(atPath: url.path) {
-                            self.update(record.id) { $0.state = .completed }
+                            mutate(record.id) { $0.state = .completed }
                         } else {
-                            self.update(record.id) {
+                            mutate(record.id) {
                                 $0.state = .failed
                                 $0.errorMessage = "Interrupted. Tap retry to download again."
                             }
@@ -238,7 +250,7 @@ final class DownloadManager: NSObject, ObservableObject {
                     case .completed:
                         if let url = self.fileURL(for: record),
                            !FileManager.default.fileExists(atPath: url.path) {
-                            self.update(record.id) {
+                            mutate(record.id) {
                                 $0.state = .failed
                                 $0.errorMessage = "File was deleted outside Gimme."
                             }
@@ -247,9 +259,16 @@ final class DownloadManager: NSObject, ObservableObject {
                         break
                     }
                 }
+                if updated != self.records {
+                    self.records = updated
+                }
                 self.save()
-                self.startNextIfNeeded()
                 self.updateBadge()
+                // Defer auto-resume (segmented engines / probes) until
+                // after the first frames render — launch must paint first.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
+                    self?.startNextIfNeeded()
+                }
             }
         }
     }
@@ -861,6 +880,25 @@ final class DownloadManager: NSObject, ObservableObject {
     }
 
     private func beginSegmented(record: DownloadRecord, state: SegmentedState) -> Bool {
+        // Guard against corrupt persisted state (negative/huge totals trap
+        // on UInt64 conversion in the engine; empty segments fake-complete).
+        let valid = state.totalBytes > 0
+            && state.totalBytes <= 512 * 1024 * 1024 * 1024
+            && !state.segments.isEmpty
+            && state.segments.allSatisfy {
+                $0.start >= 0 && $0.end >= $0.start
+                    && $0.end < state.totalBytes
+                    && $0.downloaded >= 0 && $0.downloaded <= $0.length
+            }
+        guard valid else {
+            update(record.id) {
+                $0.state = .failed
+                $0.segmentState = nil
+                $0.errorMessage = "Download state was corrupted. Tap retry to download again."
+            }
+            save()
+            return false
+        }
         update(record.id) {
             $0.state = .downloading
             $0.errorMessage = nil

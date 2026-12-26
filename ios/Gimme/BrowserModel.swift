@@ -218,13 +218,19 @@ final class BrowserModel: NSObject, ObservableObject {
     }
 
     private static func load<T: Decodable>(_ type: T.Type, from url: URL) -> T? {
-        guard let data = try? Data(contentsOf: url) else { return nil }
+        // Cap launch IO: bookmarks/history are small by design.
+        let size = (try? FileManager.default.attributesOfItem(
+            atPath: url.path))?[.size] as? NSNumber
+        guard (size?.int64Value ?? 0) <= 4 * 1024 * 1024,
+              let data = try? Data(contentsOf: url) else { return nil }
         return try? JSONDecoder().decode(type, from: data)
     }
 
     private func save<T: Encodable>(_ value: T, to url: URL) {
-        guard let data = try? JSONEncoder().encode(value) else { return }
-        try? data.write(to: url, options: .atomic)
+        DispatchQueue.global(qos: .utility).async {
+            guard let data = try? JSONEncoder().encode(value) else { return }
+            try? data.write(to: url, options: .atomic)
+        }
     }
 
     func clearCookiesAndCache(completion: @escaping () -> Void) {

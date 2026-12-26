@@ -166,6 +166,10 @@ final class SegmentedDownload: NSObject, URLSessionDataDelegate {
     func start() {
         queue.addOperation { [weak self] in
             guard let self, !self.stopped else { return }
+            guard self.state.totalBytes > 0, !self.state.segments.isEmpty else {
+                self.fail("Download state was corrupted. Tap retry to download again.")
+                return
+            }
             do {
                 if !FileManager.default.fileExists(atPath: self.partialURL.path) {
                     FileManager.default.createFile(atPath: self.partialURL.path, contents: Data())

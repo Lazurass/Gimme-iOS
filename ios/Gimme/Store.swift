@@ -370,19 +370,36 @@ enum StoreParser {
         return nil
     }
 
-    private static func parseDate(_ text: String) -> Date? {
-        let iso = ISO8601DateFormatter()
-        iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let date = iso.date(from: text) { return date }
-        iso.formatOptions = [.withInternetDateTime]
-        if let date = iso.date(from: text) { return date }
+    // Shared formatters: allocating ISO8601/DateFormatter per version date
+    // made parsing a large repo (thousands of versions) take seconds.
+    // Formatters aren't thread-safe, so guard with a lock.
+    private static let dateLock = NSLock()
+    private static let isoFractional: ISO8601DateFormatter = {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return formatter
+    }()
+    private static let isoPlain: ISO8601DateFormatter = {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime]
+        return formatter
+    }()
+    private static let fallbackFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.timeZone = TimeZone(secondsFromGMT: 0)
+        return formatter
+    }()
+
+    private static func parseDate(_ text: String) -> Date? {
+        dateLock.lock()
+        defer { dateLock.unlock() }
+        if let date = isoFractional.date(from: text) { return date }
+        if let date = isoPlain.date(from: text) { return date }
         for format in ["yyyy-MM-dd'T'HH:mm:ss", "yyyy-MM-dd HH:mm:ss",
                        "yyyy-MM-dd", "MM/dd/yyyy", "dd/MM/yyyy"] {
-            formatter.dateFormat = format
-            if let date = formatter.date(from: text) { return date }
+            fallbackFormatter.dateFormat = format
+            if let date = fallbackFormatter.date(from: text) { return date }
         }
         return nil
     }
@@ -420,21 +437,22 @@ final class StoreManager: ObservableObject {
 
     @Published private(set) var states: [StoreSourceState] = []
     @Published private(set) var isRefreshingAll = false
+    /// Cached flattening of every source's apps. Recomputed only when a
+    /// source actually changes — as a computed property it re-flattened
+    /// (and re-filtered for featured) on every view render.
+    @Published private(set) var allApps: [StoreApp] = []
+    @Published private(set) var featuredApps: [StoreApp] = []
 
     private var hasLoaded = false
     private static let sourcesKey = "gimmeStoreSources"
 
     init() {
-        let sources = Self.loadPersistedSources()
-        states = sources.map { source in
-            var state = StoreSourceState(source: source)
-            // Last-good cached copy shows instantly, even offline.
-            if let cached = Self.readCache(for: source) {
-                state.repo = try? StoreParser.parse(data: cached.data, source: source)
-                state.lastUpdated = cached.modified
-            }
-            return state
-        }
+        // LAUNCH-CRITICAL: init must stay trivial. Reading + parsing the
+        // cached repo JSON here (FastSign's repo is huge) ran on the main
+        // thread before the first frame — black screen, then the watchdog
+        // killed the app on reopen. Cache load/parse now happens off-main
+        // in loadIfNeeded(), which only runs when the Store tab opens.
+        states = Self.loadPersistedSources().map { StoreSourceState(source: $0) }
         // First run: persist the preloaded default so its ID (and cache
         // file) stays stable across launches.
         if UserDefaults.standard.data(forKey: Self.sourcesKey) == nil {
@@ -442,12 +460,31 @@ final class StoreManager: ObservableObject {
         }
     }
 
-    var allApps: [StoreApp] {
-        states.flatMap { $0.repo?.apps ?? [] }
+    private func recomputeApps() {
+        allApps = states.flatMap { $0.repo?.apps ?? [] }
+        featuredApps = allApps.filter { $0.featured }
     }
 
-    var featuredApps: [StoreApp] {
-        allApps.filter { $0.featured }
+    /// Load last-good cached repos off the main thread, then apply.
+    private func loadCaches() async {
+        let sources = states.map { $0.source }
+        let loaded = await Task.detached(priority: .utility) {
+            sources.compactMap { source -> (UUID, StoreRepo, Date?)? in
+                guard let cached = Self.readCache(for: source),
+                      cached.data.count <= 64 * 1024 * 1024,
+                      let repo = try? StoreParser.parse(data: cached.data,
+                                                        source: source)
+                else { return nil }
+                return (source.id, repo, cached.modified)
+            }
+        }.value
+        for (id, repo, modified) in loaded {
+            guard let index = states.firstIndex(where: { $0.id == id }),
+                  states[index].repo == nil else { continue }
+            states[index].repo = repo
+            states[index].lastUpdated = modified
+        }
+        if !loaded.isEmpty { recomputeApps() }
     }
 
     var hasDefaultSource: Bool {
@@ -457,6 +494,7 @@ final class StoreManager: ObservableObject {
     func loadIfNeeded() async {
         guard !hasLoaded else { return }
         hasLoaded = true
+        await loadCaches()
         await refreshAll()
     }
 
@@ -499,6 +537,7 @@ final class StoreManager: ObservableObject {
                                  addedAt: Date(), isDefault: false)
         states.append(StoreSourceState(source: source, isLoading: true))
         persistSources()
+        recomputeApps()
         let outcome = await Self.fetch(source)
         apply(outcome, to: source.id)
         return states.first(where: { $0.id == source.id })?.errorMessage
@@ -508,6 +547,7 @@ final class StoreManager: ObservableObject {
         states.removeAll { $0.id == id }
         Self.deleteCache(for: id)
         persistSources()
+        recomputeApps()
     }
 
     func restoreDefaultSource() async {
@@ -529,7 +569,13 @@ final class StoreManager: ObservableObject {
             states[index].repo = repo
             states[index].errorMessage = nil
             states[index].lastUpdated = Date()
-            Self.writeCache(data, for: states[index].source)
+            recomputeApps()
+            // Writing a multi-MB cache file synchronously here blocked
+            // the main thread; do it on a utility queue.
+            let source = states[index].source
+            DispatchQueue.global(qos: .utility).async {
+                Self.writeCache(data, for: source)
+            }
         case .failure(let message):
             // Keep the cached repo (if any); just surface the error.
             states[index].errorMessage = states[index].repo == nil
@@ -567,7 +613,14 @@ final class StoreManager: ObservableObject {
                 return .failure(StoreError.http(http.statusCode).errorDescription
                                 ?? "HTTP \(http.statusCode)")
             }
-            let repo = try StoreParser.parse(data: data, source: source)
+            guard data.count <= 64 * 1024 * 1024 else {
+                return .failure("Repo JSON is too large to load.")
+            }
+            // Parse explicitly off-main: a big repo takes real time and
+            // must never stall the UI, whatever actor the caller is on.
+            let repo = try await Task.detached(priority: .utility) {
+                try StoreParser.parse(data: data, source: source)
+            }.value
             return .success(repo, data)
         } catch let error as StoreError {
             return .failure(error.errorDescription ?? "Couldn't load source.")
