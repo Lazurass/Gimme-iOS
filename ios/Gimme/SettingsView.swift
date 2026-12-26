@@ -20,6 +20,7 @@ struct SettingsView: View {
     @AppStorage("gimmeCleanFilenames") private var cleanFilenames = true
     @AppStorage("gimmeSocialDownloads") private var socialDownloads = true
     @AppStorage("gimmeSaveSocialToPhotos") private var saveSocialToPhotos = true
+    @AppStorage("gimmeZipMode") private var zipMode = "stream"
 
     private func timeBinding(_ minutes: Binding<Int>) -> Binding<Date> {
         Binding(
@@ -270,6 +271,15 @@ struct SettingsView: View {
                 }
 
                 Section {
+                    Picker("ZIP downloads", selection: $zipMode) {
+                        Text("Stream-extract (never store the ZIP)")
+                            .tag("stream")
+                        Text("Download, extract, delete ZIP")
+                            .tag("extractDelete")
+                        Text("Normal ZIP download")
+                            .tag("normal")
+                    }
+                    .tint(accent)
                     Toggle("Watch clipboard for links", isOn: $clipboardWatcher)
                         .tint(accent)
                     Toggle("Clean filenames", isOn: $cleanFilenames)
@@ -287,7 +297,7 @@ struct SettingsView: View {
                 } header: {
                     Text("Tools")
                 } footer: {
-                    Text("Clipboard watcher checks for copied links when you open Gimme (iOS may show a paste banner). Clean filenames strips release tags like 1080p/WEB-DL/x264 and formats years as (2024). Wi-Fi Transfer serves your download folder on your local network with no password while open. Social links resolve to a quality picker; finished social videos/photos also save to Photos (audio previews stay in Library).")
+                    Text("Stream-extract downloads a ZIP file-by-file straight into a folder, so a 20 GB ZIP needs 20 GB free, not 40 GB (server must support range requests). Extract+delete downloads the ZIP first, extracts it, then deletes the ZIP. Clipboard watcher checks for copied links when you open Gimme (iOS may show a paste banner). Clean filenames strips release tags like 1080p/WEB-DL/x264 and formats years as (2024). Wi-Fi Transfer serves your download folder on your local network with no password while open. Social links resolve to a quality picker; finished social videos/photos also save to Photos (audio previews stay in Library).")
                 }
 
                 Section("About") {

@@ -939,6 +939,10 @@ struct DownloadsView: View {
             return
         }
         manager.beginAccessForFile()
+        if record.extractedPath != nil {
+            infoMessage = "Extracted folder — open it in the Files app under Downloads."
+            return
+        }
         switch FileKind.of(filename: record.filename) {
         case .video, .audio:
             playerRecord = record
@@ -999,6 +1003,15 @@ private struct DownloadRow: View, Equatable {
                         .truncationMode(.middle)
                     if let connections = record.segmentedConnections {
                         Text("\(connections)×")
+                            .font(.caption2.weight(.bold))
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(accent.opacity(0.2), in: Capsule())
+                            .foregroundStyle(accent)
+                            .fixedSize()
+                    }
+                    if record.archiveMode == "stream" {
+                        Text("Stream-extract")
                             .font(.caption2.weight(.bold))
                             .padding(.horizontal, 6)
                             .padding(.vertical, 2)

@@ -58,6 +58,11 @@ struct DownloadRecord: Identifiable, Codable, Equatable {
     var isSocial: Bool?
     /// True once a social video/image was also saved into Photos.
     var savedToPhotos: Bool?
+    /// ZIP handling chosen at add time: "stream" (never store the zip),
+    /// "extractDelete" (download, extract, delete zip), nil = normal.
+    var archiveMode: String?
+    /// Folder a stream-extract is writing into (resume + cleanup).
+    var extractedPath: String?
 
     var url: URL? { URL(string: urlString) }
 

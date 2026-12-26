@@ -48,6 +48,7 @@ final class DownloadManager: NSObject, ObservableObject {
     private var finishedFiles: [UUID: String] = [:]
     private var speedSamples: [UUID: (date: Date, bytes: Int64)] = [:]
     private var segmentedEngines: [UUID: SegmentedDownload] = [:]
+    private var zipEngines: [UUID: ZipStreamExtractor] = [:]
     private var probes: [UUID: SegmentedProbe] = [:]
     /// Records the user manually started outside the schedule window.
     private var scheduleOverrideIDs: Set<UUID> = []
@@ -252,6 +253,11 @@ final class DownloadManager: NSObject, ObservableObject {
                                 $0.errorMessage = "Interrupted. Tap retry to download again."
                             }
                         }
+                    case .downloading where record.archiveMode == "stream"
+                        && !liveIDs.contains(record.id):
+                        // Stream-extract resumes: finished entries on
+                        // disk are skipped, the zip was never stored.
+                        mutate(record.id) { $0.state = .queued }
                     case .downloading where !liveIDs.contains(record.id):
                         if let url = self.fileURL(for: record),
                            FileManager.default.fileExists(atPath: url.path) {
@@ -328,6 +334,12 @@ final class DownloadManager: NSObject, ObservableObject {
         )
         record.duplicateOf = duplicate?.id
         record.isSocial = isSocial ? true : nil
+        if !isSocial, (name as NSString).pathExtension.lowercased() == "zip"
+            || (!isSocial && url.pathExtension.lowercased() == "zip") {
+            let mode = UserDefaults.standard.string(forKey: "gimmeZipMode")
+                ?? "stream"
+            record.archiveMode = mode == "normal" ? nil : mode
+        }
         records.insert(record, at: 0)
         save()
         UINotificationFeedbackGenerator().notificationOccurred(.success)
@@ -337,6 +349,12 @@ final class DownloadManager: NSObject, ObservableObject {
     }
 
     func pause(_ record: DownloadRecord) {
+        if let engine = zipEngines.removeValue(forKey: record.id) {
+            speeds[record.id] = nil
+            speedSamples[record.id] = nil
+            engine.cancel() // completion flips state to paused
+            return
+        }
         if let probe = probes.removeValue(forKey: record.id) {
             probe.cancel()
             update(record.id) { $0.state = .paused }
@@ -436,7 +454,13 @@ final class DownloadManager: NSObject, ObservableObject {
 
     func delete(_ record: DownloadRecord) {
         probes.removeValue(forKey: record.id)?.cancel()
+        zipEngines.removeValue(forKey: record.id)?.cancel()
         segmentedEngines.removeValue(forKey: record.id)?.stop(reportProgress: false)
+        if let extracted = record.extractedPath {
+            withSecurityAccess {
+                try? FileManager.default.removeItem(atPath: extracted)
+            }
+        }
         try? FileManager.default.removeItem(at: partialFileURL(for: record.id))
         scheduleOverrideIDs.remove(record.id)
         if let task = tasks[record.id] {
@@ -827,6 +851,9 @@ final class DownloadManager: NSObject, ObservableObject {
     }
 
     private func startTask(for record: DownloadRecord) -> Bool {
+        if record.archiveMode == "stream" {
+            return beginStreamExtract(record: record)
+        }
         // Preventive storage check: only when the total size is known.
         if record.totalBytes > 0 {
             let remaining = record.totalBytes - record.bytesDownloaded
@@ -897,6 +924,153 @@ final class DownloadManager: NSObject, ObservableObject {
             return true
         }
         return startBackgroundTask(for: record)
+    }
+
+
+    // MARK: - ZIP stream-extract / extract+delete
+
+    private func beginStreamExtract(record: DownloadRecord) -> Bool {
+        guard let url = record.url else { return false }
+        update(record.id) {
+            $0.state = .downloading
+            $0.errorMessage = nil
+        }
+        save()
+        refreshLiveActivity()
+        let engine = ZipStreamExtractor()
+        zipEngines[record.id] = engine
+        beginAccessForFile() // hold custom-folder access for the task
+        let parent = currentDownloadFolderURL()
+        let existing = record.extractedPath.map { URL(fileURLWithPath: $0) }
+        let cellular = allowCellular
+        let free = freeSpace()
+        Task.detached(priority: .userInitiated) { [weak self] in
+            do {
+                let result = try await engine.run(
+                    url: url, headers: record.headers,
+                    archiveName: record.filename,
+                    destinationParent: parent, existingFolder: existing,
+                    allowCellular: cellular, freeSpace: free,
+                    onFolder: { folder in
+                        DispatchQueue.main.async {
+                            self?.update(record.id) {
+                                $0.extractedPath = folder.path
+                            }
+                            self?.save()
+                        }
+                    },
+                    progress: { done, total, _ in
+                        DispatchQueue.main.async {
+                            guard let self,
+                                  self.zipEngines[record.id] != nil else { return }
+                            self.update(record.id) {
+                                $0.bytesDownloaded = done
+                                $0.totalBytes = total
+                            }
+                            self.refreshLiveActivity()
+                        }
+                    })
+                await MainActor.run {
+                    guard let self else { return }
+                    self.zipEngines[record.id] = nil
+                    self.speeds[record.id] = nil
+                    self.totalDownloadedBytes += result.totalCompressed
+                    UserDefaults.standard.set(Int(self.totalDownloadedBytes),
+                                              forKey: "totalDownloadedBytes")
+                    self.update(record.id) {
+                        $0.state = .completed
+                        $0.completedAt = Date()
+                        $0.errorMessage = nil
+                        $0.filename = result.folder.lastPathComponent
+                        $0.localFilename = result.folder.lastPathComponent
+                        $0.localPath = result.folder.path
+                        $0.extractedPath = result.folder.path
+                        $0.bytesDownloaded = result.totalCompressed
+                        $0.totalBytes = result.totalCompressed
+                    }
+                    UINotificationFeedbackGenerator().notificationOccurred(.success)
+                    self.notify(title: "Stream-extract complete",
+                                body: result.folder.lastPathComponent, id: record.id)
+                    self.save()
+                    self.startNextIfNeeded()
+                    self.updateBadge()
+                    self.refreshLiveActivity()
+                }
+            } catch {
+                await MainActor.run {
+                    guard let self else { return }
+                    let wasEngine = self.zipEngines.removeValue(forKey: record.id)
+                    self.speeds[record.id] = nil
+                    guard self.records.contains(where: { $0.id == record.id })
+                    else { return }
+                    if let zipError = error as? ZipStreamError,
+                       case .cancelled = zipError {
+                        // User pause (or delete, handled above).
+                        if wasEngine != nil {
+                            self.update(record.id) { $0.state = .paused }
+                        }
+                    } else {
+                        self.update(record.id) {
+                            $0.state = .failed
+                            $0.errorMessage = error.localizedDescription
+                        }
+                        self.notify(title: "Stream-extract failed",
+                                    body: record.filename, id: record.id)
+                    }
+                    self.save()
+                    self.startNextIfNeeded()
+                    self.updateBadge()
+                    self.refreshLiveActivity()
+                }
+            }
+        }
+        return true
+    }
+
+    /// "extractDelete" mode: zip downloaded normally, now extract it
+    /// into a folder and delete the zip so only the files remain.
+    private func autoExtractAndDelete(id: UUID) {
+        guard let record = records.first(where: { $0.id == id }),
+              record.archiveMode == "extractDelete",
+              let archive = fileURL(for: record),
+              (archive.pathExtension.lowercased() == "zip") else { return }
+        update(id) { $0.errorMessage = "Extracting…" }
+        save()
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let result = Result {
+                try ArchiveExtractor.extract(
+                    archive: archive, control: ArchiveExtractControl(),
+                    progress: { _, _ in })
+            }
+            DispatchQueue.main.async {
+                guard let self,
+                      self.records.contains(where: { $0.id == id }) else { return }
+                switch result {
+                case .success(let extracted):
+                    self.withSecurityAccess {
+                        try? FileManager.default.removeItem(at: archive)
+                    }
+                    self.update(id) {
+                        $0.filename = extracted.destination.lastPathComponent
+                        $0.localFilename = extracted.destination.lastPathComponent
+                        $0.localPath = extracted.destination.path
+                        $0.extractedPath = extracted.destination.path
+                        $0.errorMessage = nil
+                    }
+                    self.notify(title: "Extracted, ZIP deleted",
+                                body: extracted.destination.lastPathComponent,
+                                id: id)
+                case .failure(let error):
+                    // Keep the zip; user can extract manually.
+                    self.update(id) {
+                        $0.errorMessage = "Extract failed, ZIP kept: \(error.localizedDescription)"
+                    }
+                }
+                self.save()
+                self.updateBadge()
+                self.refreshLiveActivity()
+            }
+        }
     }
 
     private func beginSegmented(record: DownloadRecord, state: SegmentedState) -> Bool {
@@ -1058,6 +1232,7 @@ final class DownloadManager: NSObject, ObservableObject {
             UINotificationFeedbackGenerator().notificationOccurred(.success)
             notify(title: "Download complete", body: finalName, id: id)
             saveToPhotosIfSocial(id: id)
+            autoExtractAndDelete(id: id)
         } else {
             update(id) {
                 $0.state = .failed
@@ -1703,6 +1878,7 @@ extension DownloadManager: URLSessionDownloadDelegate {
                 UINotificationFeedbackGenerator().notificationOccurred(.success)
                 self.notify(title: "Download complete", body: finalName, id: id)
                 self.saveToPhotosIfSocial(id: id)
+                self.autoExtractAndDelete(id: id)
             } else if record.state != .failed {
                 // No error, but didFinish never delivered a file (and it was
                 // not an HTTP failure already recorded above).

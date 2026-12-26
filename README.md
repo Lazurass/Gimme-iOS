@@ -135,6 +135,12 @@ Six icon-only tabs: Browser, Downloads, Library, Store, Torrent, Settings.
   updated about every 2 seconds, ending when downloads finish/pause.
   Requires Live Activities enabled for Gimme; your sideload signer must
   sign the embedded `GimmeWidgets` extension (SideStore/AltStore do).
+- **ZIP stream-extract** — Settings → ZIP downloads. Stream-extract
+  (default) range-downloads a ZIP file-by-file straight into a folder:
+  the archive itself is never stored, so a 20 GB ZIP needs 20 GB free,
+  not 40 GB. Or pick download → extract → delete ZIP, or normal.
+  Stream-extract needs a server with HTTP Range support, verifies
+  CRC-32 per file, and resumes by skipping finished files.
 - **Archive extraction** — long-press a completed file → **Extract**.
   Supported: **ZIP / IPA** (stored + deflate, ZIP64), **TAR** (ustar, GNU
   long names, pax paths), **GZ** and **TAR.GZ / TGZ**, **ISO** (ISO9660
