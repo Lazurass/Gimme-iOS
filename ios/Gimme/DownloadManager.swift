@@ -1,5 +1,6 @@
 import Combine
 import Foundation
+import Photos
 import UIKit
 import UniformTypeIdentifiers
 import UserNotifications
@@ -268,7 +269,8 @@ final class DownloadManager: NSObject, ObservableObject {
     }
 
     func addDownload(url: URL, headers: [String: String] = [:],
-                     suggestedName: String? = nil, allowDuplicate: Bool = false) -> Bool {
+                     suggestedName: String? = nil, allowDuplicate: Bool = false,
+                     isSocial: Bool = false) -> Bool {
         guard let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" else {
             return false
         }
@@ -291,6 +293,7 @@ final class DownloadManager: NSObject, ObservableObject {
             headers: headers
         )
         record.duplicateOf = duplicate?.id
+        record.isSocial = isSocial ? true : nil
         records.insert(record, at: 0)
         save()
         UINotificationFeedbackGenerator().notificationOccurred(.success)
@@ -945,8 +948,9 @@ final class DownloadManager: NSObject, ObservableObject {
         }
         // Final filename: Content-Disposition from the probe wins, then the
         // record name; restore a missing extension from MIME/URL.
-        var wanted = state.responseFilename.map { Self.sanitizeFilename($0) }
-            .flatMap { $0.isEmpty ? nil : $0 } ?? record.filename
+        var wanted = record.isSocial == true ? record.filename
+            : state.responseFilename.map { Self.sanitizeFilename($0) }
+                .flatMap { $0.isEmpty ? nil : $0 } ?? record.filename
         wanted = Self.ensuringExtension(wanted, mimeType: state.mimeType ?? record.mimeType,
                                         url: record.url)
         if Self.cleanFilenamesEnabled {
@@ -995,6 +999,7 @@ final class DownloadManager: NSObject, ObservableObject {
             }
             UINotificationFeedbackGenerator().notificationOccurred(.success)
             notify(title: "Download complete", body: finalName, id: id)
+            saveToPhotosIfSocial(id: id)
         } else {
             update(id) {
                 $0.state = .failed
@@ -1111,6 +1116,64 @@ final class DownloadManager: NSObject, ObservableObject {
     private func update(_ id: UUID, _ mutate: (inout DownloadRecord) -> Void) {
         guard let index = records.firstIndex(where: { $0.id == id }) else { return }
         mutate(&records[index])
+    }
+
+    // MARK: - Save social media to Photos
+
+    static var saveSocialToPhotosEnabled: Bool {
+        UserDefaults.standard.object(forKey: "gimmeSaveSocialToPhotos") as? Bool ?? true
+    }
+
+    /// After a social video/image finishes, also copy it into the Photos
+    /// library (add-only permission). The Files copy always stays as the
+    /// fallback: if permission is denied (or LiveContainer blocks it) the
+    /// download is still complete in Library/Files, and the record says so.
+    /// Audio (e.g. Spotify previews) stays in Files — Photos can't hold it.
+    func saveToPhotosIfSocial(id: UUID) {
+        guard Self.saveSocialToPhotosEnabled,
+              let record = records.first(where: { $0.id == id }),
+              record.isSocial == true, record.savedToPhotos != true,
+              let fileURL = fileURL(for: record) else { return }
+        let kind = FileKind.of(filename: record.filename)
+        guard kind == .video || kind == .image else { return }
+        let filename = record.filename
+        PHPhotoLibrary.requestAuthorization(for: .addOnly) { [weak self] status in
+            guard status == .authorized || status == .limited else {
+                DispatchQueue.main.async {
+                    self?.notify(title: "Saved to Files",
+                                 body: "\(filename) — Photos access was denied, "
+                                     + "so it stayed in Gimme's Library.",
+                                 id: id)
+                }
+                return
+            }
+            // Hold security-scoped access in case the file lives in a
+            // user-picked custom folder; released in the completion.
+            let scopedFolder = self?.resolvedCustomFolderURL()
+            let startedAccess = scopedFolder?.startAccessingSecurityScopedResource() ?? false
+            PHPhotoLibrary.shared().performChanges {
+                if kind == .video {
+                    PHAssetChangeRequest.creationRequestForAssetFromVideo(atFileURL: fileURL)
+                } else {
+                    PHAssetChangeRequest.creationRequestForAssetFromImage(atFileURL: fileURL)
+                }
+            } completionHandler: { [weak self] success, _ in
+                if startedAccess { scopedFolder?.stopAccessingSecurityScopedResource() }
+                DispatchQueue.main.async {
+                    guard let self else { return }
+                    if success {
+                        self.update(id) { $0.savedToPhotos = true }
+                        self.save()
+                        self.notify(title: "Saved to Photos", body: filename, id: id)
+                    } else {
+                        self.notify(title: "Saved to Files",
+                                     body: "\(filename) — Photos couldn't import it, "
+                                         + "so it stayed in Gimme's Library.",
+                                     id: id)
+                    }
+                }
+            }
+        }
     }
 
     // MARK: - Notifications / badge
@@ -1435,8 +1498,11 @@ extension DownloadManager: URLSessionDownloadDelegate {
         // never lost.
         let fallbackURL = downloadTask.originalRequest?.url ?? downloadTask.currentRequest?.url
         var wantedName = Self.filename(from: downloadTask.response, fallbackURL: fallbackURL)
-        // A browser-suggested name with an extension beats a random token.
-        if (wantedName as NSString).pathExtension.isEmpty,
+        // Social downloads keep their post-title filename.
+        if let socialRecord = records.first(where: { $0.id == id }),
+           socialRecord.isSocial == true {
+            wantedName = socialRecord.filename
+        } else if (wantedName as NSString).pathExtension.isEmpty,
            let recordName = records.first(where: { $0.id == id })?.filename,
            !(recordName as NSString).pathExtension.isEmpty {
             wantedName = recordName
@@ -1565,6 +1631,7 @@ extension DownloadManager: URLSessionDownloadDelegate {
                 }
                 UINotificationFeedbackGenerator().notificationOccurred(.success)
                 self.notify(title: "Download complete", body: finalName, id: id)
+                self.saveToPhotosIfSocial(id: id)
             } else if record.state != .failed {
                 // No error, but didFinish never delivered a file (and it was
                 // not an HTTP failure already recorded above).

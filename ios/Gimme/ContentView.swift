@@ -22,6 +22,7 @@ struct ContentView: View {
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage("gimmeClipboardWatcher") private var clipboardWatcher = true
     @State private var clipboardLink: String?
+    @StateObject private var social = SocialCoordinator()
     @State private var pendingDuplicate: (url: URL, headers: [String: String], name: String)?
 
     var body: some View {
@@ -63,9 +64,39 @@ struct ContentView: View {
                 .accessibilityLabel("Settings")
                 .tag(AppTab.settings)
         }
+        .environmentObject(social)
+        .sheet(item: $social.result) { result in
+            SocialPickerSheet(result: result) { option in
+                startSocialDownload(option, from: result)
+            }
+        }
+        .alert("Gimme", isPresented: Binding(
+            get: { social.errorMessage != nil },
+            set: { if !$0 { social.errorMessage = nil } }
+        )) {
+            Button("OK", role: .cancel) { social.errorMessage = nil }
+        } message: {
+            Text(social.errorMessage ?? "")
+        }
+        .overlay {
+            if let platform = social.resolvingPlatform {
+                VStack(spacing: 12) {
+                    ProgressView()
+                    Text("Grabbing from \(platform.rawValue)…")
+                        .font(.subheadline.weight(.semibold))
+                }
+                .padding(24)
+                .gimmeGlass(cornerRadius: 24)
+            }
+        }
         .onAppear {
+            social.onPick = { option, result in
+                startSocialDownload(option, from: result)
+            }
             browser.downloadHandler = { url, headers in
-                if let duplicate = manager.findDuplicate(url: url) {
+                if SocialExtractor.isSocialPage(url) {
+                    social.handle(url)
+                } else if let duplicate = manager.findDuplicate(url: url) {
                     pendingDuplicate = (url, headers, duplicate.filename)
                 } else if manager.addDownload(url: url, headers: headers) {
                     selectedTab = .downloads
@@ -157,7 +188,9 @@ struct ContentView: View {
             return
         }
         guard let url = URL(string: link) else { return }
-        if let duplicate = manager.findDuplicate(url: url) {
+        if SocialExtractor.isSocialPage(url) {
+            social.handle(url)
+        } else if let duplicate = manager.findDuplicate(url: url) {
             pendingDuplicate = (url, [:], duplicate.filename)
         } else if manager.addDownload(url: url) {
             selectedTab = .downloads
@@ -187,7 +220,22 @@ struct ContentView: View {
             return
         }
         guard let target = URL(string: raw) else { return }
-        if manager.addDownload(url: target) {
+        if SocialExtractor.isSocialPage(target) {
+            social.handle(target)
+        } else if manager.addDownload(url: target) {
+            selectedTab = .downloads
+        }
+    }
+}
+
+
+extension ContentView {
+    fileprivate func startSocialDownload(_ option: SocialMediaOption,
+                                         from result: SocialResult) {
+        let name = result.suggestedFilename(for: option)
+        if manager.addDownload(url: option.url, headers: option.headers,
+                               suggestedName: name, allowDuplicate: true,
+                               isSocial: true) {
             selectedTab = .downloads
         }
     }

@@ -53,6 +53,11 @@ struct DownloadRecord: Identifiable, Codable, Equatable {
     var sha256: String?
     /// True while the file sits in the auth-gated Locked folder.
     var isLocked: Bool?
+    /// True for downloads resolved from a social post (YouTube/TikTok/…).
+    /// Optional so records saved by older builds still decode.
+    var isSocial: Bool?
+    /// True once a social video/image was also saved into Photos.
+    var savedToPhotos: Bool?
 
     var url: URL? { URL(string: urlString) }
 

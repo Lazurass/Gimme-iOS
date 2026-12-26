@@ -20,6 +20,16 @@ Five icon-only tabs: Browser, Downloads, Library, Torrent, Settings.
   **Purple** solid surfaces), and a Dark / Light / System color-scheme
   control (Dark/Light styles force their scheme; Liquid Glass and Purple
   follow the segmented choice). All persisted and applied immediately.
+- **Social downloads** — paste or share a **YouTube, TikTok, Instagram,
+  X, or Facebook** post link (or tap Download while browsing one) and
+  Gimme resolves it to a quality picker: progressive + higher video-only
+  and audio-only options on YouTube, bitrate options on TikTok/X, HD/SD
+  on Facebook, video/photo carousels on Instagram. **Spotify** track links
+  grab the official 30-second preview clip with artist/title metadata.
+  Files are named from the post title, and finished social videos/photos
+  also save into your **Photos** library (Settings toggle, on by default;
+  audio previews stay in Library). Works from the paste bar, the browser
+  Download button, the clipboard watcher, and the share extension.
 - **Big purple Download button** — scans the current page for videos, audio,
   and file links, lists what it found, and lets you pick one (or download the
   page link itself). Tapping a download link in the page is also intercepted

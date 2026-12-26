@@ -18,6 +18,8 @@ struct SettingsView: View {
     @AppStorage("gimmeScheduleEnd") private var scheduleEnd = 7 * 60
     @AppStorage("gimmeClipboardWatcher") private var clipboardWatcher = true
     @AppStorage("gimmeCleanFilenames") private var cleanFilenames = true
+    @AppStorage("gimmeSocialDownloads") private var socialDownloads = true
+    @AppStorage("gimmeSaveSocialToPhotos") private var saveSocialToPhotos = true
 
     private func timeBinding(_ minutes: Binding<Int>) -> Binding<Date> {
         Binding(
@@ -271,6 +273,11 @@ struct SettingsView: View {
                         .tint(accent)
                     Toggle("Clean filenames", isOn: $cleanFilenames)
                         .tint(accent)
+                    Toggle("Social downloads (YouTube, TikTok, IG, X, Facebook, Spotify)", isOn: $socialDownloads)
+                        .tint(accent)
+                    Toggle("Save social downloads to Photos", isOn: $saveSocialToPhotos)
+                        .tint(accent)
+                        .disabled(!socialDownloads)
                     Button {
                         showingWifiTransfer = true
                     } label: {
@@ -279,7 +286,7 @@ struct SettingsView: View {
                 } header: {
                     Text("Tools")
                 } footer: {
-                    Text("Clipboard watcher checks for copied links when you open Gimme (iOS may show a paste banner). Clean filenames strips release tags like 1080p/WEB-DL/x264 and formats years as (2024). Wi-Fi Transfer serves your download folder on your local network with no password while open.")
+                    Text("Clipboard watcher checks for copied links when you open Gimme (iOS may show a paste banner). Clean filenames strips release tags like 1080p/WEB-DL/x264 and formats years as (2024). Wi-Fi Transfer serves your download folder on your local network with no password while open. Social links resolve to a quality picker; finished social videos/photos also save to Photos (audio previews stay in Library).")
                 }
 
                 Section("About") {

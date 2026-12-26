@@ -30,6 +30,7 @@ struct DownloadsView: View {
     @Environment(\.gimmeAccent) private var accent
     @EnvironmentObject private var manager: DownloadManager
     @EnvironmentObject private var torrents: TorrentManager
+    @EnvironmentObject private var social: SocialCoordinator
     @AppStorage("gimmeThreads") private var threads = 4
 
     @State private var urlText = ""
@@ -372,7 +373,7 @@ struct DownloadsView: View {
             .frame(width: 28, height: 44)
             .accessibilityLabel("Paste from clipboard")
 
-            TextField("Paste a direct link", text: $urlText)
+            TextField("Paste a link (YouTube, TikTok, IG…)", text: $urlText)
                 .lineLimit(1)
                 .frame(maxWidth: .infinity)
                 .textInputAutocapitalization(.never)
@@ -836,6 +837,11 @@ struct DownloadsView: View {
             inputError = "That doesn't look like a valid http/https link."
             return
         }
+        if SocialExtractor.isSocialPage(url) {
+            social.handle(url)
+            urlText = ""
+            return
+        }
         if let duplicate = manager.findDuplicate(url: url) {
             pendingDuplicate = (url, duplicate.filename)
             return
@@ -974,7 +980,9 @@ private struct DownloadRow: View, Equatable {
         switch record.state {
         case .completed:
             let size = record.totalBytes > 0 ? record.totalBytes : record.bytesDownloaded
-            return "Done · \(Format.bytes(size))"
+            return record.savedToPhotos == true
+                ? "Done · \(Format.bytes(size)) · Saved to Photos"
+                : "Done · \(Format.bytes(size))"
         case .downloading:
             var parts: [String] = []
             if record.totalBytes > 0 {

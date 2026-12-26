@@ -66,6 +66,7 @@ targets:
         ITSAppUsesNonExemptEncryption: false
         NSSupportsLiveActivities: true
         NSLocalNetworkUsageDescription: "Gimme uses your local network for Wi-Fi Transfer, so devices on the same Wi-Fi can download and upload files."
+        NSPhotoLibraryAddUsageDescription: "Gimme saves finished social videos and photos into your Photos library."
         NSFaceIDUsageDescription: "Gimme uses Face ID to unlock files you locked in the Library."
         CFBundleURLTypes:
           - CFBundleURLName: com.lazurass.gimme
