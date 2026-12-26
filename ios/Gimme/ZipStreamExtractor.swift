@@ -1,3 +1,4 @@
+import Compression
 import Foundation
 
 /// Stream-extract a remote ZIP without ever storing the archive.
@@ -477,7 +478,7 @@ private final class RangeFetcher: NSObject, URLSessionDataDelegate {
     /// Probe with a 1-byte range; total comes from Content-Range.
     func totalSize() async throws -> Int64 {
         var total: Int64 = -1
-        try await perform(start: 0, length: 1) { _ in } onResponse: { response in
+        try await performRange(start: 0, length: 1) { _ in } onResponse: { response in
             if let range = response.value(forHTTPHeaderField: "Content-Range"),
                let slash = range.lastIndex(of: "/") {
                 total = Int64(range[range.index(after: slash)...]) ?? -1
@@ -490,7 +491,7 @@ private final class RangeFetcher: NSObject, URLSessionDataDelegate {
     func fetch(start: Int64, length: Int64) async throws -> Data {
         var data = Data()
         data.reserveCapacity(Int(min(length, 8 * 1024 * 1024)))
-        try await perform(start: start, length: length) { chunk in
+        try await performRange(start: start, length: length) { chunk in
             data.append(chunk)
         }
         return data
@@ -498,13 +499,14 @@ private final class RangeFetcher: NSObject, URLSessionDataDelegate {
 
     func stream(start: Int64, length: Int64,
                 onChunk: @escaping (Data) throws -> Void) async throws {
-        try await perform(start: start, length: length, onChunk: onChunk)
+        try await performRange(start: start, length: length, onChunk: onChunk)
     }
 
-    private func perform(start: Int64, length: Int64,
+    private func performRange(start: Int64, length: Int64,
                          onChunk: @escaping (Data) throws -> Void,
-                         onResponse: (@escaping (HTTPURLResponse) -> Void)? = nil) async throws {
+                         onResponse: ((HTTPURLResponse) -> Void)? = nil) async throws {
         guard length > 0 else { return }
+        let responseHandler = onResponse
         try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Void, Error>) in
             queue.async { [weak self] in
                 guard let self else {
@@ -516,7 +518,7 @@ private final class RangeFetcher: NSObject, URLSessionDataDelegate {
                 self.expectedLength = length
                 self.received = 0
                 self.failure = nil
-                self.pendingResponseHandler = onResponse
+                self.pendingResponseHandler = responseHandler
                 self.expectedStart = start
                 let task = self.session.dataTask(
                     with: self.request(start: start, length: length))
