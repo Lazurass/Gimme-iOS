@@ -109,10 +109,23 @@ private struct GimmeGlassModifier<S: Shape>: ViewModifier {
     func body(content: Content) -> some View {
         if appearance.glassEnabled {
             if #available(iOS 26.0, *) {
-                content.glassEffect(
-                    gimmeGlassMaterial(tint: tint, interactive: interactive),
-                    in: shape
-                )
+                content
+                    .glassEffect(
+                        gimmeGlassMaterial(tint: tint, interactive: interactive),
+                        in: shape
+                    )
+                    .overlay {
+                        shape.stroke(
+                            LinearGradient(
+                                colors: [.white.opacity(0.55),
+                                         .white.opacity(0.08),
+                                         .white.opacity(0.28)],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing),
+                            lineWidth: 1)
+                        .allowsHitTesting(false)
+                    }
+                    .shadow(color: .black.opacity(0.28), radius: 18, x: 0, y: 8)
             } else {
                 content
                     .background(solidStyle, in: shape)
@@ -161,15 +174,37 @@ private struct GimmeCardModifier<S: Shape>: ViewModifier {
         content
             .background(fill, in: shape)
             .overlay {
-                shape.stroke(Color.primary.opacity(0.09), lineWidth: 1)
-                    .allowsHitTesting(false)
+                // Specular top edge: the highlight that makes a surface
+                // read as glass, without a per-row blur pass.
+                shape.stroke(
+                    LinearGradient(
+                        colors: [.white.opacity(appearance.glassEnabled ? 0.42 : 0.14),
+                                 .white.opacity(0.05),
+                                 .white.opacity(appearance.glassEnabled ? 0.18 : 0.06)],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing),
+                    lineWidth: 1)
+                .allowsHitTesting(false)
             }
+            .shadow(color: .black.opacity(appearance.glassEnabled ? 0.22 : 0.10),
+                    radius: 12, x: 0, y: 6)
     }
 
     private var fill: AnyShapeStyle {
-        if let tint { return AnyShapeStyle(tint) }
+        if let tint {
+            return AnyShapeStyle(LinearGradient(
+                colors: [tint.opacity(0.92), tint.opacity(0.72)],
+                startPoint: .topLeading, endPoint: .bottomTrailing))
+        }
         if appearance == .purple {
             return AnyShapeStyle(Color.gimmePurple.opacity(0.16))
+        }
+        if appearance.glassEnabled {
+            // Translucent: the coloured backdrop glows through, like
+            // real Liquid Glass, but it is a plain gradient fill.
+            return AnyShapeStyle(LinearGradient(
+                colors: [Color.white.opacity(0.14), Color.white.opacity(0.05)],
+                startPoint: .topLeading, endPoint: .bottomTrailing))
         }
         return AnyShapeStyle(Color(.secondarySystemBackground).opacity(0.72))
     }
@@ -247,16 +282,27 @@ struct GimmeGlassContainer<Content: View>: View {
 /// Purple: stronger purple gradient. Light: white to light gray.
 struct GimmeBackground: View {
     @Environment(\.gimmeAppearance) private var appearance
+    @Environment(\.gimmeAccent) private var accent
 
     var body: some View {
         ZStack {
             LinearGradient(colors: baseColors, startPoint: .top, endPoint: .bottom)
-            RadialGradient(
-                colors: [Color.gimmePurple.opacity(glowOpacity), .clear],
-                center: UnitPoint(x: 0.5, y: -0.1),
-                startRadius: 0,
-                endRadius: 420
-            )
+            if appearance.glassEnabled || appearance == .purple {
+                // Colour fields behind the glass: without something
+                // colourful to refract, Liquid Glass reads as flat gray.
+                RadialGradient(
+                    colors: [accent.opacity(appearance == .purple ? 0.55 : 0.42), .clear],
+                    center: UnitPoint(x: 0.85, y: -0.05),
+                    startRadius: 0, endRadius: 460)
+                RadialGradient(
+                    colors: [Color(red: 0.15, green: 0.35, blue: 1.0).opacity(0.30), .clear],
+                    center: UnitPoint(x: 0.05, y: 0.45),
+                    startRadius: 0, endRadius: 420)
+                RadialGradient(
+                    colors: [Color(red: 0.85, green: 0.25, blue: 0.95).opacity(0.22), .clear],
+                    center: UnitPoint(x: 0.95, y: 1.05),
+                    startRadius: 0, endRadius: 460)
+            }
         }
         .ignoresSafeArea()
     }
@@ -268,13 +314,11 @@ struct GimmeBackground: View {
         case .purple:
             return [Color(red: 0.10, green: 0.04, blue: 0.20),
                     Color(red: 0.05, green: 0.02, blue: 0.10)]
-        case .liquidGlass, .dark:
+        case .liquidGlass:
+            return [Color(red: 0.05, green: 0.04, blue: 0.12),
+                    Color(red: 0.02, green: 0.02, blue: 0.06)]
+        case .dark:
             return [Color.black, Color(red: 0.07, green: 0.07, blue: 0.09)]
         }
-    }
-
-    private var glowOpacity: Double {
-        // Purple glow only in Purple appearance mode; other modes neutral.
-        appearance == .purple ? 0.38 : 0.0
     }
 }

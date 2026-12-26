@@ -13,7 +13,10 @@ Six icon-only tabs: Browser, Downloads, Library, Store, Torrent, Settings.
   search for plain queries), back/forward/reload/stop, loading progress,
   bookmarks, history (last 100 pages), start page, long-press a link →
   **Download Link** / Copy Link.
-- **Liquid Glass design** — real Liquid Glass surfaces on iOS 26+,
+- **Liquid Glass design** — real Liquid Glass (`glassEffect`) on the tab
+  bar, toolbars, and header cards on iOS 26+, translucent glass-look
+  rows with specular edges (no per-row blur, so scrolling stays fast),
+  over a coloured glow backdrop for the glass to refract;
   frosted-material fallback on iOS 17–25. Settings has an **App Color**
   picker (Blue / Purple / Green / Orange / Pink accent, Purple default), an
   **Appearance** style picker (**Liquid Glass** default, **Dark**, **Light**,
@@ -85,18 +88,22 @@ Six icon-only tabs: Browser, Downloads, Library, Store, Torrent, Settings.
   Gimme → Downloads. If the picked folder ever becomes unreachable, Gimme
   falls back to the default folder so files are never lost. Library always
   shows the current folder.
-- **Torrent tab (queue stage)** — import `.torrent` files (parsed properly:
-  name, total size, file count, SHA-1 infohash of the raw info dict) or
-  paste magnet links (hex or base32 infohash, display name, trackers);
-  Eco / Smart / Turbo / Adaptive mode picker stored for the engine.
-  Magnet links tapped in the browser, pasted in Downloads, or shared to
-  Gimme route here automatically. **Honest status: there is no BitTorrent
-  engine yet** — LibTorrent-Swift has no SPM package, so integrating it as
-  an Xcode subproject is a later CI stage. Torrents queue up at 0% (pause/
-  resume/delete work) and nothing pretends to download. When the engine
-  lands: torrents share pieces with peers during download and stop on
-  completion, and iOS can suspend the engine in the background.
-  Sideload-only feature; it would not pass App Store review.
+- **Torrent tab (real engine)** — Gimme's own pure-Swift BitTorrent
+  engine (no third-party code): import `.torrent` files or paste magnet
+  links (hex/base32, metadata fetched from peers via ut_metadata) and
+  they actually download — HTTP + UDP trackers, DHT peer discovery,
+  peer exchange, rarest-first piece picking, SHA-1 verification of
+  every piece, multi-file torrents, pause/resume with on-disk piece
+  re-check, upload to peers while downloading, stop on completion.
+  Eco / Smart / Turbo / Adaptive caps peers at 20 / 50 / 80 / 50.
+  Finished files land in the current download folder. Honest limits:
+  TCP peers only (no uTP, no protocol encryption), BitTorrent v1 only
+  (v2-only torrents say so), private torrents use trackers only (no
+  DHT/PEX), and iOS can suspend the engine in the background — it
+  resumes and re-announces on return. Magnet links tapped in the
+  browser, pasted in Downloads, or shared to Gimme route here and
+  start automatically. Sideload-only feature; it would not pass App
+  Store review.
 - **True background downloads** — `URLSessionConfiguration.background`, so
   downloads survive backgrounding and the app being killed; the list is
   persisted and reconciled on relaunch. Local notification + haptic when a

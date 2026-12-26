@@ -10,10 +10,10 @@ private enum TorrentMode: String, CaseIterable {
 
     var caption: String {
         switch self {
-        case .eco: return "Eco · 40 connection limit"
-        case .smart: return "Smart · 160 connection limit"
-        case .turbo: return "Turbo · 400 connection limit"
-        case .adaptive: return "Adaptive · auto connection limit"
+        case .eco: return "Eco · 20 peer limit"
+        case .smart: return "Smart · 50 peer limit"
+        case .turbo: return "Turbo · 80 peer limit"
+        case .adaptive: return "Adaptive · 50 peer limit"
         }
     }
 }
@@ -60,9 +60,16 @@ struct TorrentView: View {
                             Button {
                                 torrents.togglePaused(record)
                             } label: {
-                                Label(record.state == .queued ? "Pause" : "Resume",
-                                      systemImage: record.state == .queued
+                                Label(record.state.isActive ? "Pause" : "Resume",
+                                      systemImage: record.state.isActive
                                         ? "pause.circle" : "play.circle")
+                            }
+                            if record.savePath != nil {
+                                Button(role: .destructive) {
+                                    torrents.delete(record, deleteFiles: true)
+                                } label: {
+                                    Label("Delete + Files", systemImage: "trash.slash")
+                                }
                             }
                             if let magnet = record.magnetURI {
                                 Button {
@@ -84,6 +91,7 @@ struct TorrentView: View {
             .contentMargins(.bottom, GimmeLayout.tabBarClearance, for: .scrollContent)
             .background(GimmeBackground())
             .navigationTitle("Torrent")
+            .onChange(of: modeRaw) { _, _ in torrents.applyMode() }
             .sheet(isPresented: $showingImporter) {
                 TorrentFilePicker { url in
                     if let error = torrents.importTorrentFile(at: url) {
@@ -236,7 +244,7 @@ struct TorrentView: View {
             Text("Torrents share pieces with peers during download and stop on completion. iOS can suspend the engine in the background.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
-            Text("Torrent engine lands in the next build — magnets and .torrent files queue up here now.")
+            Text("Real engine: trackers + DHT + peer exchange. Finished files land in your download folder.")
                 .font(.footnote.weight(.semibold))
                 .foregroundStyle(accent)
         }
@@ -307,6 +315,11 @@ private struct TorrentRow: View {
                     .lineLimit(1)
                     .truncationMode(.tail)
                     .minimumScaleFactor(0.8)
+                if record.state != .completed {
+                    ProgressView(value: min(1, max(0, record.progress)))
+                        .tint(accent)
+                        .frame(height: 4)
+                }
             }
 
             Spacer(minLength: 4)
@@ -322,8 +335,10 @@ private struct TorrentRow: View {
                 .foregroundStyle(accent)
 
             Button(action: onToggle) {
-                Image(systemName: record.state == .queued
-                      ? "pause.circle.fill" : "play.circle.fill")
+                Image(systemName: record.state == .completed
+                      ? "checkmark.circle.fill"
+                      : record.state.isActive
+                        ? "pause.circle.fill" : "play.circle.fill")
                     .font(.title2)
                     .foregroundStyle(accent)
                     .frame(width: 44, height: 44)
@@ -332,7 +347,8 @@ private struct TorrentRow: View {
             .buttonStyle(.plain)
             .fixedSize()
             .layoutPriority(1)
-            .accessibilityLabel(record.state == .queued ? "Pause" : "Resume")
+            .accessibilityLabel(record.state.isActive ? "Pause" : "Resume")
+            .disabled(record.state == .completed)
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 12)
@@ -340,15 +356,32 @@ private struct TorrentRow: View {
     }
 
     private var detailText: String {
+        if let error = record.errorMessage, record.state == .failed {
+            return error
+        }
         var parts: [String] = []
         if record.totalSize > 0 {
-            parts.append(Format.bytes(record.totalSize))
+            let done = record.downloadedBytes ?? Int64(record.progress * Double(record.totalSize))
+            parts.append("\(Format.bytes(done)) / \(Format.bytes(record.totalSize))")
+            parts.append("\(Int(record.progress * 100))%")
+        } else if let status = record.statusText {
+            parts.append(status)
         }
-        if record.fileCount > 0 {
-            parts.append(record.fileCount == 1 ? "1 file" : "\(record.fileCount) files")
+        if record.state == .downloading {
+            if let speed = record.downloadSpeed, speed > 0 {
+                parts.append(Format.speed(speed))
+            }
+            if let peers = record.peerCount, peers > 0 {
+                parts.append(peers == 1 ? "1 peer" : "\(peers) peers")
+            }
+            if record.totalSize > 0, let status = record.statusText,
+               status != "Downloading" {
+                parts.append(status)
+            }
         }
-        parts.append(record.source == "magnet" ? "Magnet" : ".torrent file")
-        parts.append("Engine pending")
+        if record.fileCount > 1 {
+            parts.append("\(record.fileCount) files")
+        }
         return parts.joined(separator: " · ")
     }
 }

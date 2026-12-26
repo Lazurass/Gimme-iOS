@@ -1,15 +1,12 @@
 import Foundation
 import CryptoKit
 
-/// Torrent queue + parsing. NOTE: this is the queue/parsing stage only —
-/// there is no BitTorrent engine yet (LibTorrent-Swift has no SPM package;
-/// integrating it as an Xcode subproject is a later CI stage). Nothing here
-/// pretends to download: records sit queued/paused at 0% until the engine
-/// lands.
+/// Torrent parsing + queue. The real engine lives in TorrentEngine.swift
+/// (Gimme's own pure-Swift BitTorrent implementation).
 
 // MARK: - Bencode
 
-private enum BValue {
+enum BValue {
     case int(Int64)
     case bytes(Data)
     case list([BNode])
@@ -17,6 +14,10 @@ private enum BValue {
 
     var string: String? {
         if case .bytes(let data) = self { return String(data: data, encoding: .utf8) }
+        return nil
+    }
+    var bytesValue: Data? {
+        if case .bytes(let data) = self { return Data(data) }
         return nil
     }
     var intValue: Int64? {
@@ -31,18 +32,24 @@ private enum BValue {
 
 /// A bencoded value plus its raw byte range in the source data (needed to
 /// hash the exact `info` dict bytes for the infohash).
-private struct BNode {
+struct BNode {
     let value: BValue
     let range: Range<Int>
 }
 
-private struct BencodeParser {
+struct BencodeParser {
     let data: Data
     var index = 0
 
     mutating func parse() -> BNode? {
         guard let node = parseValue(), index == data.count else { return nil }
         return node
+    }
+
+    /// Parse one value, ignoring trailing bytes (extended messages and
+    /// metadata payloads append raw data after the dict).
+    mutating func parsePrefix() -> BNode? {
+        parseValue()
     }
 
     private mutating func parseValue() -> BNode? {
@@ -98,41 +105,130 @@ private struct BencodeParser {
 // MARK: - Metainfo / magnet parsing
 
 struct TorrentMetainfo {
+    struct FileEntry {
+        var components: [String]
+        var length: Int64
+        var isPad: Bool
+    }
     let name: String
     let totalSize: Int64
     let fileCount: Int
     let announce: String?
     let infoHash: String
+    let pieceLength: Int
+    let pieceHashes: [Data]
+    let files: [FileEntry]
+    let trackers: [String]
+    let isPrivate: Bool
+    let isMultiFile: Bool
+    /// Raw bencoded info dict (for ut_metadata serving / size).
+    let infoBytes: Data
+
+    static func sanitized(_ component: String) -> String {
+        var cleaned = component
+            .replacingOccurrences(of: "/", with: "-")
+            .replacingOccurrences(of: ":", with: "-")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        while cleaned.hasPrefix(".") { cleaned.removeFirst() }
+        if cleaned.isEmpty || cleaned == ".." { cleaned = "Torrent" }
+        return String(cleaned.prefix(180))
+    }
+
+    func withSingleFileName(_ fileName: String) -> TorrentMetainfo {
+        TorrentMetainfo(name: name, totalSize: totalSize, fileCount: fileCount,
+                        announce: announce, infoHash: infoHash,
+                        pieceLength: pieceLength, pieceHashes: pieceHashes,
+                        files: [FileEntry(components: [fileName],
+                                          length: totalSize, isPad: false)],
+                        trackers: trackers, isPrivate: isPrivate,
+                        isMultiFile: false, infoBytes: infoBytes)
+    }
 
     static func parse(data: Data) -> TorrentMetainfo? {
         var parser = BencodeParser(data: data)
         guard let root = parser.parse(),
               let info = root.value.value(forKey: "info") else { return nil }
+        var trackers: [String] = []
+        if let announce = root.value.value(forKey: "announce")?.value.string {
+            trackers.append(announce)
+        }
+        if let listNode = root.value.value(forKey: "announce-list"),
+           case .list(let tiers) = listNode.value {
+            for tier in tiers {
+                if case .list(let urls) = tier.value {
+                    for url in urls {
+                        if let text = url.value.string { trackers.append(text) }
+                    }
+                } else if let text = tier.value.string {
+                    trackers.append(text)
+                }
+            }
+        }
+        var seen = Set<String>()
+        trackers = trackers.filter { seen.insert($0).inserted }
+        return parse(infoNode: info, infoBytes: Data(data[info.range]),
+                     trackers: trackers)
+    }
 
+    /// Magnet path: info dict bytes fetched via ut_metadata.
+    static func parse(infoBytes: Data, trackers: [String]) -> TorrentMetainfo? {
+        var parser = BencodeParser(data: infoBytes)
+        guard let info = parser.parse() else { return nil }
+        return parse(infoNode: info, infoBytes: infoBytes, trackers: trackers)
+    }
+
+    private static func parse(infoNode info: BNode, infoBytes: Data,
+                              trackers: [String]) -> TorrentMetainfo? {
         let name = info.value.value(forKey: "name.utf-8")?.value.string
             ?? info.value.value(forKey: "name")?.value.string
             ?? "Unnamed torrent"
-
+        let pieceLength = Int(info.value.value(forKey: "piece length")?.value.intValue ?? 0)
+        var pieceHashes: [Data] = []
+        if let pieces = info.value.value(forKey: "pieces")?.value.bytesValue {
+            var offset = 0
+            while offset + 20 <= pieces.count {
+                pieceHashes.append(Data(pieces[offset..<(offset + 20)]))
+                offset += 20
+            }
+        }
+        var files: [FileEntry] = []
         var totalSize: Int64 = 0
-        var fileCount = 1
+        var isMulti = false
         if let filesNode = info.value.value(forKey: "files"),
-           case .list(let files) = filesNode.value {
-            fileCount = files.count
-            for file in files {
-                totalSize += file.value.value(forKey: "length")?.value.intValue ?? 0
+           case .list(let list) = filesNode.value {
+            isMulti = true
+            for file in list {
+                let length = file.value.value(forKey: "length")?.value.intValue ?? 0
+                var components: [String] = [sanitized(name)]
+                if let pathNode = file.value.value(forKey: "path.utf-8")
+                    ?? file.value.value(forKey: "path"),
+                   case .list(let parts) = pathNode.value {
+                    for part in parts {
+                        if let text = part.value.string {
+                            components.append(sanitized(text))
+                        }
+                    }
+                }
+                if components.count == 1 { components.append("file") }
+                let attr = file.value.value(forKey: "attr")?.value.string ?? ""
+                files.append(FileEntry(components: components, length: length,
+                                       isPad: attr.contains("p")))
+                totalSize += length
             }
         } else {
             totalSize = info.value.value(forKey: "length")?.value.intValue ?? 0
+            files = [FileEntry(components: [sanitized(name)],
+                               length: totalSize, isPad: false)]
         }
-
-        let announce = root.value.value(forKey: "announce")?.value.string
-        let infoBytes = data[info.range]
         let digest = Insecure.SHA1.hash(data: infoBytes)
         let infoHash = digest.map { String(format: "%02x", $0) }.joined()
-
-        return TorrentMetainfo(name: name, totalSize: totalSize,
-                               fileCount: fileCount, announce: announce,
-                               infoHash: infoHash)
+        return TorrentMetainfo(
+            name: name, totalSize: totalSize, fileCount: files.count,
+            announce: trackers.first, infoHash: infoHash,
+            pieceLength: pieceLength, pieceHashes: pieceHashes,
+            files: files, trackers: trackers,
+            isPrivate: (info.value.value(forKey: "private")?.value.intValue ?? 0) == 1,
+            isMultiFile: isMulti, infoBytes: infoBytes)
     }
 }
 
@@ -209,14 +305,21 @@ struct MagnetLink {
 
 enum TorrentState: String, Codable {
     case queued
+    case downloading
     case paused
+    case completed
+    case failed
 
     var label: String {
         switch self {
         case .queued: return "Queued"
+        case .downloading: return "Downloading"
         case .paused: return "Paused"
+        case .completed: return "Done"
+        case .failed: return "Failed"
         }
     }
+    var isActive: Bool { self == .queued || self == .downloading }
 }
 
 struct TorrentRecord: Identifiable, Codable, Equatable {
@@ -232,15 +335,24 @@ struct TorrentRecord: Identifiable, Codable, Equatable {
     var torrentFileName: String?
     var addedDate: Date
     var state: TorrentState
-    /// Always 0 until the engine stage lands. Stored so the engine can
-    /// pick records up without a schema change.
     var progress: Double
+    // Optional so records from older builds still decode.
+    var trackers: [String]?
+    var downloadedBytes: Int64?
+    var downloadSpeed: Double?
+    var peerCount: Int?
+    var statusText: String?
+    var errorMessage: String?
+    var savePath: String?
+    var completedDate: Date?
 }
 
 final class TorrentManager: ObservableObject {
     static let shared = TorrentManager()
 
     @Published private(set) var records: [TorrentRecord] = []
+    private var engines: [UUID: TorrentEngine] = [:]
+    private var lastSave = Date.distantPast
 
     private static var recordsURL: URL {
         DownloadManager.documentsURL.appendingPathComponent("torrents.json")
@@ -257,21 +369,118 @@ final class TorrentManager: ObservableObject {
         if (size?.int64Value ?? 0) <= 4 * 1024 * 1024,
            let data = try? Data(contentsOf: Self.recordsURL),
            let decoded = try? JSONDecoder().decode([TorrentRecord].self, from: data) {
-            records = decoded
+            records = decoded.map { record in
+                var copy = record
+                copy.downloadSpeed = 0
+                copy.peerCount = 0
+                if copy.state == .downloading { copy.state = .queued }
+                return copy
+            }
+        }
+        // Resume after launch, deferred so reopen never freezes.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
+            self?.resumeActive()
         }
     }
 
-    private func save() {
+    private func save(force: Bool = false) {
+        let now = Date()
+        if !force, now.timeIntervalSince(lastSave) < 2 { return }
+        lastSave = now
         guard let data = try? JSONEncoder().encode(records) else { return }
         try? data.write(to: Self.recordsURL, options: .atomic)
     }
 
-    /// Queue a magnet link. Returns false only if it doesn't parse;
-    /// duplicates count as success (already queued).
+    var maxPeers: Int {
+        switch UserDefaults.standard.string(forKey: "gimmeTorrentMode") {
+        case "Eco": return 20
+        case "Turbo": return 80
+        default: return 50
+        }
+    }
+
+    func applyMode() {
+        // Restart active engines so the new peer cap applies.
+        for record in records where record.state.isActive {
+            engines[record.id]?.stop(paused: false)
+            engines.removeValue(forKey: record.id)
+            let id = record.id
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
+                guard let self,
+                      let current = self.records.first(where: { $0.id == id }),
+                      current.state.isActive else { return }
+                self.startEngine(current)
+            }
+        }
+    }
+
+    private func resumeActive() {
+        for record in records where record.state.isActive {
+            startEngine(record)
+        }
+    }
+
+    private func startEngine(_ record: TorrentRecord) {
+        guard engines[record.id] == nil, record.state != .completed else { return }
+        var metainfo: TorrentMetainfo?
+        if let fileName = record.torrentFileName,
+           let data = try? Data(contentsOf: Self.torrentsFolderURL
+               .appendingPathComponent(fileName)) {
+            metainfo = TorrentMetainfo.parse(data: data)
+        }
+        // Hold security-scoped access to a custom download folder for
+        // the engine's lifetime (same pattern as player/QuickLook).
+        DownloadManager.shared.beginAccessForFile()
+        let folder = DownloadManager.shared.currentDownloadFolderURL()
+        let id = record.id
+        let engine = TorrentEngine(record: record, metainfo: metainfo,
+                                   saveFolder: folder, maxPeers: maxPeers) { [weak self] update in
+            self?.apply(update, to: id)
+        }
+        engines[id] = engine
+        if let index = records.firstIndex(where: { $0.id == id }) {
+            records[index].state = .downloading
+            records[index].errorMessage = nil
+        }
+        engine.start()
+    }
+
+    private func apply(_ update: TorrentEngineUpdate, to id: UUID) {
+        guard let index = records.firstIndex(where: { $0.id == id }) else { return }
+        var record = records[index]
+        record.state = update.state
+        record.progress = update.progress
+        record.downloadedBytes = update.downloadedBytes
+        if update.totalSize > 0 { record.totalSize = update.totalSize }
+        if update.fileCount > 0 { record.fileCount = update.fileCount }
+        if let name = update.name, !name.isEmpty { record.name = name }
+        record.downloadSpeed = update.speed
+        record.peerCount = update.peerCount
+        record.statusText = update.statusText
+        record.errorMessage = update.errorMessage
+        if let savePath = update.savePath { record.savePath = savePath }
+        if update.state == .completed {
+            record.completedDate = Date()
+            record.downloadSpeed = 0
+            engines.removeValue(forKey: id)
+        }
+        if update.state == .failed {
+            record.downloadSpeed = 0
+            engines.removeValue(forKey: id)
+        }
+        records[index] = record
+        save(force: update.state == .completed || update.state == .failed)
+    }
+
+    /// Add a magnet link and start downloading. Returns false only if
+    /// it doesn't parse; duplicates count as success (already added).
     @discardableResult
     func addMagnet(_ raw: String) -> Bool {
         guard let magnet = MagnetLink.parse(raw) else { return false }
-        if records.contains(where: { $0.infoHash == magnet.infoHash }) {
+        if let existing = records.first(where: { $0.infoHash == magnet.infoHash }) {
+            if existing.state == .paused || existing.state == .failed {
+                togglePaused(existing)
+            }
             return true
         }
         let record = TorrentRecord(
@@ -285,15 +494,17 @@ final class TorrentManager: ObservableObject {
             torrentFileName: nil,
             addedDate: Date(),
             state: .queued,
-            progress: 0
+            progress: 0,
+            trackers: magnet.trackers.isEmpty ? nil : magnet.trackers
         )
         records.insert(record, at: 0)
-        save()
+        save(force: true)
+        startEngine(record)
         return true
     }
 
-    /// Import a .torrent file (copied into Documents/Torrents).
-    /// Returns an error message, or nil on success.
+    /// Import a .torrent file (copied into Documents/Torrents) and
+    /// start downloading. Returns an error message, or nil on success.
     func importTorrentFile(at url: URL) -> String? {
         let started = url.startAccessingSecurityScopedResource()
         defer { if started { url.stopAccessingSecurityScopedResource() } }
@@ -303,8 +514,14 @@ final class TorrentManager: ObservableObject {
         guard let metainfo = TorrentMetainfo.parse(data: data) else {
             return "That doesn't look like a valid .torrent file."
         }
-        if records.contains(where: { $0.infoHash == metainfo.infoHash }) {
-            return nil // already queued
+        if metainfo.pieceHashes.isEmpty {
+            return "That torrent has no v1 pieces (BitTorrent v2-only isn't supported yet)."
+        }
+        if let existing = records.first(where: { $0.infoHash == metainfo.infoHash }) {
+            if existing.state == .paused || existing.state == .failed {
+                togglePaused(existing)
+            }
+            return nil
         }
         let fileName = metainfo.infoHash + ".torrent"
         let destination = Self.torrentsFolderURL.appendingPathComponent(fileName)
@@ -324,25 +541,50 @@ final class TorrentManager: ObservableObject {
             torrentFileName: fileName,
             addedDate: Date(),
             state: .queued,
-            progress: 0
+            progress: 0,
+            trackers: metainfo.trackers.isEmpty ? nil : metainfo.trackers
         )
         records.insert(record, at: 0)
-        save()
+        save(force: true)
+        startEngine(record)
         return nil
     }
 
     func togglePaused(_ record: TorrentRecord) {
         guard let index = records.firstIndex(where: { $0.id == record.id }) else { return }
-        records[index].state = records[index].state == .queued ? .paused : .queued
-        save()
+        switch records[index].state {
+        case .downloading, .queued:
+            engines[record.id]?.stop(paused: true)
+            engines.removeValue(forKey: record.id)
+            records[index].state = .paused
+            records[index].downloadSpeed = 0
+            records[index].peerCount = 0
+            records[index].statusText = "Paused"
+        case .paused, .failed:
+            records[index].state = .queued
+            records[index].errorMessage = nil
+            save(force: true)
+            startEngine(records[index])
+            return
+        case .completed:
+            return
+        }
+        save(force: true)
     }
 
-    func delete(_ record: TorrentRecord) {
+    func delete(_ record: TorrentRecord, deleteFiles: Bool = false) {
+        engines[record.id]?.stop(paused: true)
+        engines.removeValue(forKey: record.id)
         if let fileName = record.torrentFileName {
             try? FileManager.default.removeItem(
                 at: Self.torrentsFolderURL.appendingPathComponent(fileName))
         }
+        if deleteFiles, let savePath = record.savePath {
+            DownloadManager.shared.withSecurityAccess {
+                try? FileManager.default.removeItem(atPath: savePath)
+            }
+        }
         records.removeAll { $0.id == record.id }
-        save()
+        save(force: true)
     }
 }

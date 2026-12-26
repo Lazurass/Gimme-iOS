@@ -6,7 +6,7 @@ struct SettingsView: View {
     @Environment(\.gimmeAccent) private var accent
     @EnvironmentObject private var manager: DownloadManager
     let browser: BrowserModel
-    @AppStorage("gimmeAppearance") private var appearanceRaw = GimmeAppearance.liquidGlass.rawValue
+    @AppStorage("gimmeAppearanceV2") private var appearanceRaw = GimmeAppearance.liquidGlass.rawValue
     @AppStorage("gimmeAppColor") private var appColorRaw = GimmeAppColor.purple.rawValue
     @AppStorage("gimmeColorScheme") private var colorSchemeRaw = "system"
     @StateObject private var keepAlive = KeepAliveManager.shared

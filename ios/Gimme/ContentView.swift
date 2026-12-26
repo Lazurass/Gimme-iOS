@@ -339,7 +339,15 @@ private struct GimmeTabBar: View {
                         .background {
                             if selectedTab == tab {
                                 Capsule()
-                                    .fill(accent.opacity(0.18))
+                                    .fill(LinearGradient(
+                                        colors: [accent.opacity(0.42),
+                                                 accent.opacity(0.20)],
+                                        startPoint: .top, endPoint: .bottom))
+                                    .overlay {
+                                        Capsule()
+                                            .stroke(.white.opacity(0.45), lineWidth: 1)
+                                            .allowsHitTesting(false)
+                                    }
                                     .padding(.horizontal, 2)
                                     .padding(.vertical, 3)
                             }
@@ -377,7 +385,7 @@ private struct GimmeTabBar: View {
     private func badgeCount(for tab: AppTab) -> Int {
         switch tab {
         case .downloads: return manager.activeCount
-        case .torrent: return torrents.records.filter { $0.state == .queued }.count
+        case .torrent: return torrents.records.filter { $0.state.isActive }.count
         default: return 0
         }
     }
