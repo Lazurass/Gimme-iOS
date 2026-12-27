@@ -263,6 +263,20 @@ private struct GimmeGlassModifier<S: Shape>: ViewModifier {
 /// passes: one per list row made scrolling and resume visibly lag,
 /// especially with every visited tab kept alive. Glass stays on the tab
 /// bar, toolbars, and the few big header cards only.
+struct AngularShape: Shape {
+    var cut: CGFloat = 14
+    func path(in rect: CGRect) -> Path {
+        var p = Path()
+        p.move(to: CGPoint(x: rect.minX + cut, y: rect.minY))
+        p.addLine(to: CGPoint(x: rect.maxX, y: rect.minY))
+        p.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY - cut))
+        p.addLine(to: CGPoint(x: rect.maxX - cut, y: rect.maxY))
+        p.addLine(to: CGPoint(x: rect.minX, y: rect.maxY))
+        p.addLine(to: CGPoint(x: rect.minX, y: rect.minY + cut))
+        p.closeSubpath()
+        return p
+    }
+}
 private struct GimmeCardModifier<S: Shape>: ViewModifier {
     let shape: S
     var tint: Color? = nil
@@ -271,8 +285,18 @@ private struct GimmeCardModifier<S: Shape>: ViewModifier {
 
     @Environment(\.gimmeAppearance) private var appearance
 
+    @ViewBuilder
     func body(content: Content) -> some View {
-        content
+        if theme == .cyberpunk || theme == .doom || theme == .undertale {
+            content
+                .background(Color.black.opacity(0.82), in: AngularShape())
+                .overlay {
+                    AngularShape().stroke(themeAccent, lineWidth: 1.8)
+                        .allowsHitTesting(false)
+                }
+                .shadow(color: themeAccent.opacity(0.4), radius: 10, y: 4)
+        } else {
+            content
             .background(fill, in: shape)
             .overlay {
                 // Specular top edge: the highlight that makes a surface
@@ -290,6 +314,7 @@ private struct GimmeCardModifier<S: Shape>: ViewModifier {
             }
             .shadow(color: theme == .none ? .black.opacity(appearance.glassEnabled ? 0.22 : 0.10) : themeAccent.opacity(0.35),
                     radius: 12, x: 0, y: 6)
+        }
     }
 
     private var fill: AnyShapeStyle {
