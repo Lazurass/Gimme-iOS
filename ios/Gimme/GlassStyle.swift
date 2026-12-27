@@ -203,10 +203,24 @@ private struct GimmeGlassModifier<S: Shape>: ViewModifier {
     var interactive: Bool = false
 
     @Environment(\.gimmeAppearance) private var appearance
+    @Environment(\.gimmeTheme) private var theme
+    @Environment(\.gimmeAccent) private var themeAccent
 
     @ViewBuilder
     func body(content: Content) -> some View {
-        if appearance.glassEnabled {
+        if theme == .gta5 || theme == .cyberpunk || theme == .undertale
+            || theme == .minecraft || theme == .doom {
+            // Game HUD bars: flat black, square/angular, accent edge. No glass.
+            content
+                .background(Color.black.opacity(0.88),
+                            in: RoundedRectangle(cornerRadius: theme == .gta5 ? 4 : 2))
+                .overlay {
+                    RoundedRectangle(cornerRadius: theme == .gta5 ? 4 : 2)
+                        .stroke(theme == .undertale ? Color.white : themeAccent,
+                                lineWidth: theme == .gta5 ? 1 : 1.8)
+                        .allowsHitTesting(false)
+                }
+        } else if appearance.glassEnabled {
             if #available(iOS 26.0, *) {
                 content
                     .glassEffect(
@@ -338,8 +352,13 @@ private struct GimmeCardModifier<S: Shape>: ViewModifier {
                 .background(Color.black.opacity(0.82),
                             in: RoundedRectangle(cornerRadius: 4))
                 .overlay {
+                    // GTA pause-menu: hairline white, green only when selected.
                     RoundedRectangle(cornerRadius: 4)
-                        .stroke(themeAccent.opacity(0.85), lineWidth: 1.6)
+                        .stroke(Color.white.opacity(0.22), lineWidth: 1)
+                        .allowsHitTesting(false)
+                }
+                .overlay(alignment: .leading) {
+                    Rectangle().fill(themeAccent).frame(width: 4)
                         .allowsHitTesting(false)
                 }
         } else {
