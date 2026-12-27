@@ -47,45 +47,6 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section {
-                    HStack(spacing: 0) {
-                        ForEach(GimmeAppColor.allCases) { option in
-                            Button {
-                                appColorRaw = option.rawValue
-                            } label: {
-                                VStack(spacing: 7) {
-                                    ZStack {
-                                        Circle()
-                                            .fill(option.color)
-                                            .frame(width: 46, height: 46)
-                                        if appColorRaw == option.rawValue {
-                                            Circle()
-                                                .stroke(Color.white, lineWidth: 3)
-                                                .frame(width: 52, height: 52)
-                                            Image(systemName: "checkmark")
-                                                .font(.body.weight(.bold))
-                                                .foregroundStyle(.white)
-                                        }
-                                    }
-                                    .frame(height: 54)
-                                    Text(option.label)
-                                        .font(.caption)
-                                        .lineLimit(1)
-                                        .minimumScaleFactor(0.7)
-                                        .foregroundStyle(appColorRaw == option.rawValue
-                                                         ? Color.primary : Color.secondary)
-                                }
-                                .frame(maxWidth: .infinity, minHeight: 44)
-                                .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel(option.label)
-                        }
-                    }
-                    .padding(.vertical, 6)
-                } header: {
-                    Text("App Color")
-                }
 
 
                 Section {
@@ -96,15 +57,22 @@ struct SettingsView: View {
                             } label: {
                                 VStack(spacing: 6) {
                                     ZStack {
-                                        RoundedRectangle(cornerRadius: 16)
-                                            .fill(LinearGradient(colors: theme.tileColors,
-                                                                 startPoint: .topLeading,
-                                                                 endPoint: .bottomTrailing))
-                                            .frame(width: 58, height: 58)
-                                        Image(systemName: theme.symbol)
-                                            .font(.title2.weight(.bold))
-                                            .foregroundStyle(.white)
-                                            .shadow(color: .black.opacity(0.5), radius: 2, y: 1)
+                                        if let imageName = theme.imageName {
+                                            Image(imageName)
+                                                .resizable()
+                                                .scaledToFill()
+                                                .frame(width: 58, height: 58)
+                                                .clipShape(RoundedRectangle(cornerRadius: 16))
+                                        } else {
+                                            RoundedRectangle(cornerRadius: 16)
+                                                .fill(LinearGradient(colors: theme.tileColors,
+                                                                     startPoint: .topLeading,
+                                                                     endPoint: .bottomTrailing))
+                                                .frame(width: 58, height: 58)
+                                            Image(systemName: theme.symbol)
+                                                .font(.title2.weight(.bold))
+                                                .foregroundStyle(.white)
+                                        }
                                         if themeRaw == theme.rawValue {
                                             RoundedRectangle(cornerRadius: 16)
                                                 .stroke(Color.white, lineWidth: 3)
@@ -129,7 +97,7 @@ struct SettingsView: View {
                 } header: {
                     Text("Themes")
                 } footer: {
-                    Text("Pick a game: its colors take over the whole app. Gimme = back to your App Color below.")
+                    Text("Pick a game: its art + colors take over the whole app.")
                 }
 
                 Section {

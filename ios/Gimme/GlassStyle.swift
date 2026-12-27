@@ -125,6 +125,7 @@ enum GimmeTheme: String, CaseIterable, Identifiable {
         case .doom: return Color(red: 0.95, green: 0.35, blue: 0.05)
         }
     }
+    var imageName: String? { self == .none ? nil : "Theme-\(rawValue)" }
     var tileColors: [Color] {
         switch self {
         case .none: return [Color(red: 0.49, green: 0.23, blue: 0.93), .black]
@@ -143,6 +144,15 @@ enum GimmeTheme: String, CaseIterable, Identifiable {
     }
 }
 
+private struct GimmeThemeKey: EnvironmentKey {
+    static let defaultValue: GimmeTheme = .none
+}
+extension EnvironmentValues {
+    var gimmeTheme: GimmeTheme {
+        get { self[GimmeThemeKey.self] }
+        set { self[GimmeThemeKey.self] = newValue }
+    }
+}
 private struct GimmeAccentKey: EnvironmentKey {
     static let defaultValue: Color = GimmeAppColor.purple.color
 }
@@ -357,10 +367,19 @@ struct GimmeGlassContainer<Content: View>: View {
 struct GimmeBackground: View {
     @Environment(\.gimmeAppearance) private var appearance
     @Environment(\.gimmeAccent) private var accent
+    @Environment(\.gimmeTheme) private var theme
 
     var body: some View {
         ZStack {
             LinearGradient(colors: baseColors, startPoint: .top, endPoint: .bottom)
+            if let imageName = theme.imageName {
+                Image(imageName)
+                    .resizable()
+                    .scaledToFill()
+                    .opacity(0.38)
+                    .overlay(Color.black.opacity(0.35))
+                    .clipped()
+            }
             if appearance.glassEnabled || appearance == .purple {
                 // Colour fields behind the glass: without something
                 // colourful to refract, Liquid Glass reads as flat gray.
