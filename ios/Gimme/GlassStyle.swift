@@ -463,12 +463,15 @@ struct GimmeBackground: View {
         ZStack {
             LinearGradient(colors: baseColors, startPoint: .top, endPoint: .bottom)
             if let imageName = theme.imageName {
-                Image(imageName)
-                    .resizable()
-                    .scaledToFill()
-                    .opacity(0.38)
-                    .overlay(Color.black.opacity(0.35))
-                    .clipped()
+                GeometryReader { geo in
+                    Image(imageName)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: geo.size.width, height: geo.size.height)
+                        .clipped()
+                        .opacity(0.30)
+                        .overlay(Color.black.opacity(0.45))
+                }
             }
             if theme == .cyberpunk || theme == .undertale {
                 Canvas { ctx, size in
