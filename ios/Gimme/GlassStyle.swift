@@ -118,10 +118,10 @@ enum GimmeTheme: String, CaseIterable, Identifiable {
         case .minecraft: return Color(red: 0.45, green: 0.75, blue: 0.25)
         case .cyberpunk: return Color(red: 1.0, green: 0.18, blue: 0.47)
         case .eldenRing: return Color(red: 0.83, green: 0.65, blue: 0.28)
-        case .zelda: return Color(red: 0.15, green: 0.75, blue: 0.65)
+        case .zelda: return Color(red: 0.25, green: 0.85, blue: 0.75)
         case .mario: return Color(red: 0.9, green: 0.15, blue: 0.15)
         case .sonic: return Color(red: 0.1, green: 0.4, blue: 1.0)
-        case .pokemon: return Color(red: 1.0, green: 0.8, blue: 0.1)
+        case .pokemon: return Color(red: 0.92, green: 0.12, blue: 0.18)
         case .doom: return Color(red: 0.95, green: 0.35, blue: 0.05)
         }
     }
@@ -287,7 +287,7 @@ private struct GimmeCardModifier<S: Shape>: ViewModifier {
 
     @ViewBuilder
     func body(content: Content) -> some View {
-        if theme == .cyberpunk || theme == .doom || theme == .undertale {
+        if theme == .cyberpunk || theme == .doom {
             content
                 .background(Color.black.opacity(0.82), in: AngularShape())
                 .overlay {
@@ -295,6 +295,53 @@ private struct GimmeCardModifier<S: Shape>: ViewModifier {
                         .allowsHitTesting(false)
                 }
                 .shadow(color: themeAccent.opacity(0.4), radius: 10, y: 4)
+        } else if theme == .minecraft || theme == .undertale {
+            // Pixel games: hard square boxes, thick border, flat black.
+            content
+                .background(Color.black.opacity(0.88), in: Rectangle())
+                .overlay {
+                    Rectangle().stroke(theme == .undertale ? Color.white : themeAccent,
+                                       lineWidth: 3)
+                        .allowsHitTesting(false)
+                }
+        } else if theme == .bloodborne || theme == .eldenRing || theme == .zelda {
+            // Souls/Zelda: dark panel, thin double ornate frame.
+            content
+                .background(Color.black.opacity(0.78),
+                            in: RoundedRectangle(cornerRadius: 6))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 6)
+                        .stroke(themeAccent.opacity(0.9), lineWidth: 1.2)
+                        .allowsHitTesting(false)
+                }
+                .overlay {
+                    RoundedRectangle(cornerRadius: 3)
+                        .stroke(themeAccent.opacity(0.45), lineWidth: 0.8)
+                        .padding(4)
+                        .allowsHitTesting(false)
+                }
+                .shadow(color: themeAccent.opacity(0.3), radius: 12, y: 5)
+        } else if theme == .mario || theme == .sonic || theme == .pokemon {
+            // Nintendo/Sega: chunky rounded, thick bright outline.
+            content
+                .background(Color.black.opacity(0.55),
+                            in: RoundedRectangle(cornerRadius: 28))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 28)
+                        .stroke(themeAccent, lineWidth: 3.5)
+                        .allowsHitTesting(false)
+                }
+                .shadow(color: themeAccent.opacity(0.45), radius: 14, y: 6)
+        } else if theme == .gta5 {
+            // GTA: flat black panel, money-green edge.
+            content
+                .background(Color.black.opacity(0.82),
+                            in: RoundedRectangle(cornerRadius: 4))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 4)
+                        .stroke(themeAccent.opacity(0.85), lineWidth: 1.6)
+                        .allowsHitTesting(false)
+                }
         } else {
             content
             .background(fill, in: shape)
@@ -422,6 +469,17 @@ struct GimmeBackground: View {
                     .opacity(0.38)
                     .overlay(Color.black.opacity(0.35))
                     .clipped()
+            }
+            if theme == .cyberpunk || theme == .undertale {
+                Canvas { ctx, size in
+                    var y: CGFloat = 0
+                    while y < size.height {
+                        ctx.fill(Path(CGRect(x: 0, y: y, width: size.width, height: 1)),
+                                 with: .color(.black.opacity(0.22)))
+                        y += 4
+                    }
+                }
+                .allowsHitTesting(false)
             }
             if appearance.glassEnabled || appearance == .purple {
                 // Colour fields behind the glass: without something
