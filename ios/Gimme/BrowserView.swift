@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import WebKit
 
 struct WebViewRepresentable: UIViewRepresentable {
@@ -31,11 +32,25 @@ struct BrowserView: View {
     @State private var sheet: BrowserSheet?
     @State private var scanning = false
     @FocusState private var addressFocused: Bool
+    @State private var findText = ""
+    @State private var showFind = false
+    @AppStorage("gimmeSearchEngine") private var searchEngine = "google"
 
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
                 addressBar
+                if showFind {
+                    HStack(spacing: 8) {
+                        TextField("Find in page", text: $findText)
+                            .textInputAutocapitalization(.never).autocorrectionDisabled()
+                            .submitLabel(.search)
+                            .onSubmit { model.findInPage(findText) }
+                        Button("Find") { model.findInPage(findText) }
+                        Button { showFind = false } label: { Image(systemName: "xmark") }
+                    }
+                    .padding(.horizontal, 16).padding(.vertical, 8)
+                }
                 if model.isLoading {
                     ProgressView(value: model.progress)
                         .progressViewStyle(.linear)
@@ -203,6 +218,24 @@ struct BrowserView: View {
                             sheet = .history
                         } label: {
                             Label("History", systemImage: "clock")
+                        }
+                        Divider()
+                        Button { model.reload() } label: { Label("Reload", systemImage: "arrow.clockwise") }
+                        Button { showFind.toggle() } label: { Label("Find in Page", systemImage: "magnifyingglass") }
+                        Button { model.toggleDesktopMode() } label: {
+                            Label(model.desktopMode ? "Mobile Site" : "Desktop Site", systemImage: "desktopcomputer")
+                        }
+                        Button { model.zoom(by: 0.25) } label: { Label("Zoom In", systemImage: "plus.magnifyingglass") }
+                        Button { model.zoom(by: -0.25) } label: { Label("Zoom Out", systemImage: "minus.magnifyingglass") }
+                        if let url = model.currentURL {
+                            ShareLink(item: url) { Label("Share Page", systemImage: "square.and.arrow.up") }
+                            Button { UIPasteboard.general.url = url } label: { Label("Copy Link", systemImage: "link") }
+                        }
+                        Divider()
+                        Picker("Search Engine", selection: $searchEngine) {
+                            Text("Google").tag("google")
+                            Text("DuckDuckGo").tag("duckduckgo")
+                            Text("Bing").tag("bing")
                         }
                     } label: {
                         Image(systemName: "ellipsis.circle")

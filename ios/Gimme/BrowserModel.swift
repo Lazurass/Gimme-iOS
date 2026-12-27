@@ -140,7 +140,11 @@ final class BrowserModel: NSObject, ObservableObject {
             webView.load(URLRequest(url: url))
             return
         }
-        var components = URLComponents(string: "https://duckduckgo.com/")
+        let engine = UserDefaults.standard.string(forKey: "gimmeSearchEngine") ?? "google"
+        let base = engine == "duckduckgo" ? "https://duckduckgo.com/"
+            : engine == "bing" ? "https://www.bing.com/search"
+            : "https://www.google.com/search"
+        var components = URLComponents(string: base)
         components?.queryItems = [URLQueryItem(name: "q", value: text)]
         if let url = components?.url {
             webView.load(URLRequest(url: url))
@@ -151,6 +155,21 @@ final class BrowserModel: NSObject, ObservableObject {
         webView.load(URLRequest(url: url))
     }
 
+    @Published var desktopMode = false
+    func toggleDesktopMode() {
+        desktopMode.toggle()
+        webView.customUserAgent = desktopMode
+            ? "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15"
+            : nil
+        webView.reload()
+    }
+    func findInPage(_ text: String) {
+        guard !text.isEmpty else { return }
+        webView.find(text, configuration: WKFindConfiguration()) { _ in }
+    }
+    func zoom(by delta: CGFloat) {
+        webView.pageZoom = min(3, max(0.5, webView.pageZoom + delta))
+    }
     func goBack() { webView.goBack() }
     func goForward() { webView.goForward() }
     func reload() { webView.reload() }
