@@ -116,7 +116,7 @@ enum GimmeTheme: String, CaseIterable, Identifiable {
         case .bloodborne: return Color(red: 0.72, green: 0.12, blue: 0.16)
         case .undertale: return Color(red: 1.0, green: 0.15, blue: 0.2)
         case .minecraft: return Color(red: 0.45, green: 0.75, blue: 0.25)
-        case .cyberpunk: return Color(red: 0.98, green: 0.85, blue: 0.05)
+        case .cyberpunk: return Color(red: 1.0, green: 0.18, blue: 0.47)
         case .eldenRing: return Color(red: 0.83, green: 0.65, blue: 0.28)
         case .zelda: return Color(red: 0.15, green: 0.75, blue: 0.65)
         case .mario: return Color(red: 0.9, green: 0.15, blue: 0.15)
