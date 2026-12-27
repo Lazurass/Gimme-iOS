@@ -82,6 +82,7 @@ struct GimmeApp: App {
                 .environment(\.gimmeTheme, GimmeTheme(rawValue: themeRaw) ?? .none)
                 .preferredColorScheme(effectiveColorScheme)
                 .tint(accent)
+                .fontDesign((GimmeTheme(rawValue: themeRaw) ?? .none).fontDesign)
         }
     }
 }

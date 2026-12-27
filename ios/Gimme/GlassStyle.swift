@@ -125,6 +125,21 @@ enum GimmeTheme: String, CaseIterable, Identifiable {
         case .doom: return Color(red: 0.95, green: 0.35, blue: 0.05)
         }
     }
+    var fontDesign: Font.Design {
+        switch self {
+        case .undertale, .minecraft, .cyberpunk: return .monospaced
+        case .bloodborne, .eldenRing, .zelda: return .serif
+        case .mario, .sonic, .pokemon: return .rounded
+        default: return .default
+        }
+    }
+    var tabRadius: CGFloat {
+        switch self {
+        case .undertale, .minecraft, .cyberpunk, .doom: return 6
+        case .bloodborne, .eldenRing: return 12
+        default: return 25
+        }
+    }
     var imageName: String? { self == .none ? nil : "Theme-\(rawValue)" }
     var tileColors: [Color] {
         switch self {
@@ -251,6 +266,8 @@ private struct GimmeGlassModifier<S: Shape>: ViewModifier {
 private struct GimmeCardModifier<S: Shape>: ViewModifier {
     let shape: S
     var tint: Color? = nil
+    @Environment(\.gimmeTheme) private var theme
+    @Environment(\.gimmeAccent) private var themeAccent
 
     @Environment(\.gimmeAppearance) private var appearance
 
@@ -262,15 +279,16 @@ private struct GimmeCardModifier<S: Shape>: ViewModifier {
                 // read as glass, without a per-row blur pass.
                 shape.stroke(
                     LinearGradient(
-                        colors: [.white.opacity(appearance.glassEnabled ? 0.42 : 0.14),
+                        colors: theme == .none ? [.white.opacity(appearance.glassEnabled ? 0.42 : 0.14),
                                  .white.opacity(0.05),
-                                 .white.opacity(appearance.glassEnabled ? 0.18 : 0.06)],
+                                 .white.opacity(appearance.glassEnabled ? 0.18 : 0.06)]
+                        : [themeAccent.opacity(0.85), themeAccent.opacity(0.25), themeAccent.opacity(0.55)],
                         startPoint: .topLeading,
                         endPoint: .bottomTrailing),
-                    lineWidth: 1)
+                    lineWidth: theme == .none ? 1 : 1.6)
                 .allowsHitTesting(false)
             }
-            .shadow(color: .black.opacity(appearance.glassEnabled ? 0.22 : 0.10),
+            .shadow(color: theme == .none ? .black.opacity(appearance.glassEnabled ? 0.22 : 0.10) : themeAccent.opacity(0.35),
                     radius: 12, x: 0, y: 6)
     }
 
