@@ -69,6 +69,80 @@ enum GimmeAppColor: String, CaseIterable, Identifiable {
     }
 }
 
+
+// MARK: - Game themes
+// Pick a game in Settings -> Themes: its icon tile + colors take over the
+// accent/glow app-wide. Tiles are code-drawn (symbol + gradient), no assets.
+enum GimmeTheme: String, CaseIterable, Identifiable {
+    case none, gta5, bloodborne, undertale, minecraft, cyberpunk
+    case eldenRing, zelda, mario, sonic, pokemon, doom
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .none: return "Gimme"
+        case .gta5: return "GTA V"
+        case .bloodborne: return "Bloodborne"
+        case .undertale: return "Undertale"
+        case .minecraft: return "Minecraft"
+        case .cyberpunk: return "Cyberpunk"
+        case .eldenRing: return "Elden Ring"
+        case .zelda: return "Zelda"
+        case .mario: return "Mario"
+        case .sonic: return "Sonic"
+        case .pokemon: return "Pokémon"
+        case .doom: return "DOOM"
+        }
+    }
+    var symbol: String {
+        switch self {
+        case .none: return "arrow.down.circle.fill"
+        case .gta5: return "dollarsign.circle.fill"
+        case .bloodborne: return "moon.fill"
+        case .undertale: return "heart.fill"
+        case .minecraft: return "cube.fill"
+        case .cyberpunk: return "bolt.fill"
+        case .eldenRing: return "circle.dotted.circle"
+        case .zelda: return "triangle.fill"
+        case .mario: return "star.fill"
+        case .sonic: return "hare.fill"
+        case .pokemon: return "circle.circle.fill"
+        case .doom: return "flame.fill"
+        }
+    }
+    var accent: Color? {
+        switch self {
+        case .none: return nil
+        case .gta5: return Color(red: 0.35, green: 0.75, blue: 0.35)
+        case .bloodborne: return Color(red: 0.72, green: 0.12, blue: 0.16)
+        case .undertale: return Color(red: 1.0, green: 0.15, blue: 0.2)
+        case .minecraft: return Color(red: 0.45, green: 0.75, blue: 0.25)
+        case .cyberpunk: return Color(red: 0.98, green: 0.85, blue: 0.05)
+        case .eldenRing: return Color(red: 0.83, green: 0.65, blue: 0.28)
+        case .zelda: return Color(red: 0.15, green: 0.75, blue: 0.65)
+        case .mario: return Color(red: 0.9, green: 0.15, blue: 0.15)
+        case .sonic: return Color(red: 0.1, green: 0.4, blue: 1.0)
+        case .pokemon: return Color(red: 1.0, green: 0.8, blue: 0.1)
+        case .doom: return Color(red: 0.95, green: 0.35, blue: 0.05)
+        }
+    }
+    var tileColors: [Color] {
+        switch self {
+        case .none: return [Color(red: 0.49, green: 0.23, blue: 0.93), .black]
+        case .gta5: return [Color(red: 0.1, green: 0.45, blue: 0.15), .black]
+        case .bloodborne: return [Color(red: 0.35, green: 0.05, blue: 0.08), .black]
+        case .undertale: return [.black, Color(red: 0.15, green: 0.15, blue: 0.15)]
+        case .minecraft: return [Color(red: 0.35, green: 0.65, blue: 0.2), Color(red: 0.4, green: 0.25, blue: 0.1)]
+        case .cyberpunk: return [Color(red: 0.98, green: 0.85, blue: 0.05), Color(red: 0.9, green: 0.1, blue: 0.5)]
+        case .eldenRing: return [Color(red: 0.55, green: 0.42, blue: 0.15), .black]
+        case .zelda: return [Color(red: 0.05, green: 0.5, blue: 0.45), Color(red: 0.83, green: 0.65, blue: 0.28)]
+        case .mario: return [Color(red: 0.9, green: 0.15, blue: 0.15), Color(red: 0.1, green: 0.4, blue: 0.9)]
+        case .sonic: return [Color(red: 0.1, green: 0.4, blue: 1.0), Color(red: 0.9, green: 0.15, blue: 0.15)]
+        case .pokemon: return [Color(red: 1.0, green: 0.8, blue: 0.1), Color(red: 0.9, green: 0.15, blue: 0.15)]
+        case .doom: return [Color(red: 0.6, green: 0.1, blue: 0.02), .black]
+        }
+    }
+}
+
 private struct GimmeAccentKey: EnvironmentKey {
     static let defaultValue: Color = GimmeAppColor.purple.color
 }

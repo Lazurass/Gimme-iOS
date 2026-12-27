@@ -9,6 +9,7 @@ struct SettingsView: View {
     @AppStorage("gimmeAppearanceV2") private var appearanceRaw = GimmeAppearance.liquidGlass.rawValue
     @AppStorage("gimmeAppColor") private var appColorRaw = GimmeAppColor.purple.rawValue
     @AppStorage("gimmeColorScheme") private var colorSchemeRaw = "system"
+    @AppStorage("gimmeTheme") private var themeRaw = GimmeTheme.none.rawValue
     @StateObject private var keepAlive = KeepAliveManager.shared
     @AppStorage("gimmeThreads") private var threads = 4
     @State private var showingFolderPicker = false
@@ -84,6 +85,51 @@ struct SettingsView: View {
                     .padding(.vertical, 6)
                 } header: {
                     Text("App Color")
+                }
+
+
+                Section {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 72), spacing: 12)], spacing: 14) {
+                        ForEach(GimmeTheme.allCases) { theme in
+                            Button {
+                                themeRaw = theme.rawValue
+                            } label: {
+                                VStack(spacing: 6) {
+                                    ZStack {
+                                        RoundedRectangle(cornerRadius: 16)
+                                            .fill(LinearGradient(colors: theme.tileColors,
+                                                                 startPoint: .topLeading,
+                                                                 endPoint: .bottomTrailing))
+                                            .frame(width: 58, height: 58)
+                                        Image(systemName: theme.symbol)
+                                            .font(.title2.weight(.bold))
+                                            .foregroundStyle(.white)
+                                            .shadow(color: .black.opacity(0.5), radius: 2, y: 1)
+                                        if themeRaw == theme.rawValue {
+                                            RoundedRectangle(cornerRadius: 16)
+                                                .stroke(Color.white, lineWidth: 3)
+                                                .frame(width: 58, height: 58)
+                                        }
+                                    }
+                                    Text(theme.label)
+                                        .font(.caption2)
+                                        .lineLimit(1)
+                                        .minimumScaleFactor(0.7)
+                                        .foregroundStyle(themeRaw == theme.rawValue
+                                                         ? Color.primary : Color.secondary)
+                                }
+                                .frame(maxWidth: .infinity, minHeight: 44)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(theme.label)
+                        }
+                    }
+                    .padding(.vertical, 6)
+                } header: {
+                    Text("Themes")
+                } footer: {
+                    Text("Pick a game: its colors take over the whole app. Gimme = back to your App Color below.")
                 }
 
                 Section {

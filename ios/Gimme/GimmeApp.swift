@@ -42,19 +42,24 @@ struct GimmeApp: App {
     @AppStorage("gimmeAppearanceV2") private var appearanceRaw = GimmeAppearance.liquidGlass.rawValue
     @AppStorage("gimmeAppColor") private var appColorRaw = GimmeAppColor.purple.rawValue
     @AppStorage("gimmeColorScheme") private var colorSchemeRaw = "system"
+    @AppStorage("gimmeTheme") private var themeRaw = GimmeTheme.none.rawValue
 
     private var appearance: GimmeAppearance {
         GimmeAppearance(rawValue: appearanceRaw) ?? .liquidGlass
     }
 
     private var accent: Color {
-        (GimmeAppColor(rawValue: appColorRaw) ?? .purple).color
+        if let themed = (GimmeTheme(rawValue: themeRaw) ?? .none).accent {
+            return themed
+        }
+        return (GimmeAppColor(rawValue: appColorRaw) ?? .purple).color
     }
 
     /// Style picker = surface style; segmented control = color scheme.
     /// Dark/Light styles force their scheme; Liquid Glass/Purple follow
     /// the segmented choice (System = follow iOS).
     private var effectiveColorScheme: ColorScheme? {
+        if (GimmeTheme(rawValue: themeRaw) ?? .none) != .none { return .dark }
         switch appearance {
         case .dark: return .dark
         case .light: return .light
