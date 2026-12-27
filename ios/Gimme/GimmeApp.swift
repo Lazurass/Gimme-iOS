@@ -78,7 +78,7 @@ struct GimmeApp: App {
                 .environmentObject(DownloadManager.shared)
                 .environmentObject(TorrentManager.shared)
                 .environment(\.gimmeAccent, accent)
-                .environment(\.gimmeAppearance, appearance)
+                .environment(\.gimmeAppearance, (GimmeTheme(rawValue: themeRaw) ?? .none) == .none ? appearance : .dark)
                 .environment(\.gimmeTheme, GimmeTheme(rawValue: themeRaw) ?? .none)
                 .preferredColorScheme(effectiveColorScheme)
                 .tint(accent)
