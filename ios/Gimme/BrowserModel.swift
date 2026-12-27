@@ -66,6 +66,12 @@ final class BrowserModel: NSObject, ObservableObject {
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .default()
         config.allowsInlineMediaPlayback = true
+        config.mediaTypesRequiringUserActionForPlayback = []
+        config.allowsAirPlayForMediaPlayback = true
+        config.suppressesIncrementalRendering = false
+        config.dataDetectorTypes = []
+        config.defaultWebpagePreferences.allowsContentJavaScript = true
+        config.preferences.javaScriptCanOpenWindowsAutomatically = true
         webView = WKWebView(frame: .zero, configuration: config)
         super.init()
 
@@ -73,6 +79,20 @@ final class BrowserModel: NSObject, ObservableObject {
         webView.uiDelegate = self
         webView.allowsBackForwardNavigationGestures = true
         webView.customUserAgent = Self.userAgent
+        webView.scrollView.decelerationRate = .normal
+        webView.scrollView.contentInsetAdjustmentBehavior = .never
+        // Tracker/ad blocking = faster pages, less data. Known ad hosts only.
+        let rules = """
+        [{"trigger":{"url-filter":".*","if-domain":["*doubleclick.net","*googlesyndication.com","*googleadservices.com","*adservice.google.com","*amazon-adsystem.com","*adsrvr.org","*adnxs.com","*taboola.com","*outbrain.com","*criteo.com","*scorecardresearch.com","*quantserve.com"]},"action":{"type":"block"}}]
+        """
+        WKContentRuleListStore.default().compileContentRuleList(
+            forIdentifier: "gimme-trackers", encodedContentRuleList: rules
+        ) { [weak self] list, _ in
+            guard let list else { return }
+            DispatchQueue.main.async {
+                self?.webView.configuration.userContentController.add(list)
+            }
+        }
 
         bookmarks = Self.load([Bookmark].self, from: Self.bookmarksURL) ?? []
         history = Self.load([HistoryEntry].self, from: Self.historyURL) ?? []
