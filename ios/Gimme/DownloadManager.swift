@@ -53,6 +53,9 @@ final class DownloadManager: NSObject, ObservableObject {
     /// Records the user manually started outside the schedule window.
     private var scheduleOverrideIDs: Set<UUID> = []
     private var scheduleTimer: Timer?
+    private var stallTimer: Timer?
+    private var stallSnapshot: [UUID: (bytes: Int64, since: Date)] = [:]
+    private var autoRestartIDs: Set<UUID> = []
     private var segmentedBackgroundTask: UIBackgroundTaskIdentifier = .invalid
     private var lastProgressSave = Date.distantPast
     // Progress publishing throttle: didWriteData can fire many times a
@@ -141,6 +144,9 @@ final class DownloadManager: NSObject, ObservableObject {
 
         let config = URLSessionConfiguration.background(withIdentifier: "com.lazurass.gimme.background")
         config.isDiscretionary = false
+        config.timeoutIntervalForRequest = 60
+        config.timeoutIntervalForResource = 7 * 24 * 3600
+        config.waitsForConnectivity = true
         config.sessionSendsLaunchEvents = true
         // Cellular is enforced per-request so the setting can change live.
         config.allowsCellularAccess = true
@@ -157,6 +163,12 @@ final class DownloadManager: NSObject, ObservableObject {
         // so queued downloads start when the window opens.
         scheduleTimer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
             self?.startNextIfNeeded()
+        }
+        // Stall watchdog: a download with zero byte progress for 45s is
+        // auto-restarted (same as pause+resume, resume data kept), so a
+        // stuck 10 GB file unsticks itself instead of waiting on the user.
+        stallTimer = Timer.scheduledTimer(withTimeInterval: 15, repeats: true) { [weak self] _ in
+            self?.checkStalls()
         }
         NotificationCenter.default.addObserver(
             forName: UIApplication.didBecomeActiveNotification,
@@ -346,6 +358,55 @@ final class DownloadManager: NSObject, ObservableObject {
         startNextIfNeeded()
         updateBadge()
         return true
+    }
+
+    private func checkStalls() {
+        let now = Date()
+        for record in records where record.state == .downloading {
+            if let snap = stallSnapshot[record.id], snap.bytes == record.bytesDownloaded {
+                guard now.timeIntervalSince(snap.since) >= 45 else { continue }
+                stallSnapshot[record.id] = (record.bytesDownloaded, now)
+                restartStalled(record)
+            } else {
+                stallSnapshot[record.id] = (record.bytesDownloaded, now)
+            }
+        }
+        let active = Set(records.filter { $0.state == .downloading }.map(\.id))
+        stallSnapshot = stallSnapshot.filter { active.contains($0.key) }
+    }
+
+    private func restartStalled(_ record: DownloadRecord) {
+        if let engine = zipEngines[record.id] {
+            autoRestartIDs.insert(record.id)
+            engine.cancel() // completion requeues via autoRestartIDs
+            return
+        }
+        if let engine = segmentedEngines.removeValue(forKey: record.id) {
+            engine.stop()
+            update(record.id) { $0.state = .queued; $0.errorMessage = nil }
+            save(); startNextIfNeeded(); updateSegmentedBackgroundTask()
+            return
+        }
+        guard let task = tasks[record.id] else { return }
+        autoRestartIDs.insert(record.id)
+        pausingIDs.insert(record.id)
+        tasks[record.id] = nil
+        speeds[record.id] = nil
+        speedSamples[record.id] = nil
+        task.cancel(byProducingResumeData: { [weak self] data in
+            if let data, let self {
+                try? data.write(to: self.resumeDataFile(for: record.id), options: .atomic)
+            }
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.autoRestartIDs.remove(record.id)
+                if let current = self.records.first(where: { $0.id == record.id }),
+                   current.state == .downloading {
+                    self.update(record.id) { $0.state = .queued; $0.errorMessage = nil }
+                }
+                self.save(); self.startNextIfNeeded(); self.updateBadge()
+            }
+        })
     }
 
     func pause(_ record: DownloadRecord) {
@@ -1006,7 +1067,10 @@ final class DownloadManager: NSObject, ObservableObject {
                     if let zipError = error as? ZipStreamError,
                        case .cancelled = zipError {
                         // User pause (or delete, handled above).
-                        if wasEngine != nil {
+                        if self.autoRestartIDs.remove(record.id) != nil {
+                            self.update(record.id) { $0.state = .queued; $0.errorMessage = nil }
+                            self.save(); self.startNextIfNeeded()
+                        } else if wasEngine != nil {
                             self.update(record.id) { $0.state = .paused }
                         }
                     } else {
