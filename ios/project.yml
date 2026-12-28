@@ -43,7 +43,6 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.lazurass.gimme
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
-        "PRODUCT_NAME":"Gimme"
         MARKETING_VERSION: "1.5"
         CURRENT_PROJECT_VERSION: "1"
         SWIFT_VERSION: "5.0"
@@ -87,7 +86,6 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.lazurass.gimme.share
-        "PRODUCT_NAME":"GimmeShare"
         MARKETING_VERSION: "1.5"
         CURRENT_PROJECT_VERSION: "1"
         SWIFT_VERSION: "5.0"
@@ -116,7 +114,6 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.lazurass.gimme.widgets
-        "PRODUCT_NAME":"GimmeWidgets"
         MARKETING_VERSION: "1.5"
         CURRENT_PROJECT_VERSION: "1"
         SWIFT_VERSION: "5.0"
