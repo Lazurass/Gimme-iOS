@@ -12,7 +12,6 @@ enum GimmeAppearance: String, CaseIterable, Identifiable {
     case dark
     case light
     case purple
-    case downstream
 
     var id: String { rawValue }
 
@@ -22,12 +21,11 @@ enum GimmeAppearance: String, CaseIterable, Identifiable {
         case .dark: return "Dark"
         case .light: return "Light"
         case .purple: return "Purple"
-        case .downstream: return "Downstream"
         }
     }
 
     var colorScheme: ColorScheme {
-        (self == .light || self == .downstream) ? .light : .dark
+        self == .light ? .light : .dark
     }
 
     /// Real/frosted glass surfaces only in Liquid Glass mode; the other
@@ -44,7 +42,6 @@ enum GimmeAppearance: String, CaseIterable, Identifiable {
 enum GimmeAppColor: String, CaseIterable, Identifiable {
     case blue
     case purple
-    case downstream
     case green
     case orange
     case pink
@@ -55,7 +52,6 @@ enum GimmeAppColor: String, CaseIterable, Identifiable {
         switch self {
         case .blue: return "Blue"
         case .purple: return "Purple"
-        case .downstream: return "Downstream"
         case .green: return "Green"
         case .orange: return "Orange"
         case .pink: return "Pink"
@@ -66,7 +62,6 @@ enum GimmeAppColor: String, CaseIterable, Identifiable {
         switch self {
         case .blue: return Color(red: 0.04, green: 0.52, blue: 1.0)
         case .purple: return Color(red: 0x7C / 255.0, green: 0x3A / 255.0, blue: 0xED / 255.0)
-        case .downstream: return Color(red: 0.0, green: 0.45, blue: 0.95)
         case .green: return Color(red: 0.20, green: 0.78, blue: 0.35)
         case .orange: return Color(red: 1.0, green: 0.58, blue: 0.0)
         case .pink: return Color(red: 1.0, green: 0.18, blue: 0.57)
@@ -303,7 +298,7 @@ struct GimmeBackground: View {
 
     private var baseColors: [Color] {
         switch appearance {
-        case .light, .downstream:
+        case .light:
             return [Color.white, Color(red: 0.94, green: 0.95, blue: 0.98)]
         case .purple:
             return [Color(red: 0.10, green: 0.04, blue: 0.20),

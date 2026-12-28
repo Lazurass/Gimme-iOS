@@ -9,7 +9,7 @@ struct SettingsView: View {
     @AppStorage("gimmeAppearanceV2") private var appearanceRaw = GimmeAppearance.liquidGlass.rawValue
     @AppStorage("gimmeAppColor") private var appColorRaw = GimmeAppColor.purple.rawValue
     @AppStorage("gimmeColorScheme") private var colorSchemeRaw = "system"
-    @AppStorage("gimmeTabPosition") private var tabPositionRaw = GimmeTabPosition.bottom.rawValue
+    @AppStorage("gimmeTabPosition") private var tabPositionRaw = GimmeTabPosition.left.rawValue
     @StateObject private var keepAlive = KeepAliveManager.shared
     @AppStorage("gimmeThreads") private var threads = 4
     @State private var showingFolderPicker = false
