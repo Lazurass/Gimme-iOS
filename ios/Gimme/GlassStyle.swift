@@ -66,6 +66,7 @@ enum GimmeAppColor: String, CaseIterable, Identifiable {
         switch self {
         case .blue: return Color(red: 0.04, green: 0.52, blue: 1.0)
         case .purple: return Color(red: 0x7C / 255.0, green: 0x3A / 255.0, blue: 0xED / 255.0)
+        case .downstream: return Color(red: 0.0, green: 0.45, blue: 0.95)
         case .green: return Color(red: 0.20, green: 0.78, blue: 0.35)
         case .orange: return Color(red: 1.0, green: 0.58, blue: 0.0)
         case .pink: return Color(red: 1.0, green: 0.18, blue: 0.57)
