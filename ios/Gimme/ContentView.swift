@@ -389,6 +389,13 @@ private struct GimmeTabBar: View {
         Group {
           if vertical { VStack(spacing: 2) { buttons } } else { HStack(spacing: 2) { buttons } }
         }
+        .padding(.horizontal, vertical ? 5 : 8)
+        .padding(.vertical, vertical ? 8 : 5)
+        .background(Color(red: 0.05, green: 0.04, blue: 0.09).opacity(0.95), in: RoundedRectangle(cornerRadius: 28))
+        .overlay { RoundedRectangle(cornerRadius: 28).stroke(accent.opacity(0.45), lineWidth: 1).allowsHitTesting(false) }
+        .shadow(color: accent.opacity(0.35), radius: 16, y: 4)
+        .padding(.horizontal, vertical ? 6 : 14)
+        .padding(.vertical, vertical ? 14 : 4)
     }
     @ViewBuilder private var buttons: some View {
             ForEach(AppTab.allCases, id: \.self) { tab in
@@ -437,18 +444,6 @@ private struct GimmeTabBar: View {
                 .accessibilityLabel(tab.label)
                 .accessibilityAddTraits(selectedTab == tab ? [.isSelected] : [])
             }
-    }
-        .padding(.horizontal, vertical ? 5 : 8)
-        .padding(.vertical, vertical ? 8 : 0)
-        .padding(.vertical, 5)
-        // NOT interactive glass: an interactive glassEffect on the
-        // container competes with the buttons inside it for touches.
-        .background(Color(red: 0.05, green: 0.04, blue: 0.09).opacity(0.95),
-                    in: RoundedRectangle(cornerRadius: 28))
-        .overlay { RoundedRectangle(cornerRadius: 28).stroke(accent.opacity(0.45), lineWidth: 1).allowsHitTesting(false) }
-        .shadow(color: accent.opacity(0.35), radius: 16, y: 4)
-        .padding(.horizontal, vertical ? 6 : 14)
-        .padding(.vertical, vertical ? 14 : 4)
     }
 
     private func badgeCount(for tab: AppTab) -> Int {
