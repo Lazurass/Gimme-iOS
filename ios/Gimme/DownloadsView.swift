@@ -83,8 +83,8 @@ struct DownloadsView: View {
         return NavigationStack {
             List(selection: $selection) {
                 headerRow(pasteBar)
-                headerRow(storageCard(stats))
-                headerRow(speedCard(stats))
+                headerRow(ringHeader(stats))
+                headerRow(EmptyView())
                 headerRow(compactStatsRow(stats))
                 headerRow(transfersHeader)
                 headerRow(filterChips(counts))
@@ -525,6 +525,27 @@ struct DownloadsView: View {
             }
         }
         return counts
+    }
+
+
+    private func ringHeader(_ stats: Stats) -> some View {
+        VStack(spacing: 10) {
+            ZStack {
+                Circle().stroke(Color.primary.opacity(0.12), lineWidth: 14)
+                Circle().trim(from: 0, to: max(0.02, stats.overallProgress))
+                    .stroke(accent, style: StrokeStyle(lineWidth: 14, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+                VStack(spacing: 2) {
+                    Text(Format.speedOrZero(stats.totalSpeed)).font(.system(size: 30, weight: .bold, design: .rounded))
+                    Text(manager.activeCount == 0 ? "idle" : "\(manager.activeCount) active").font(.caption).foregroundStyle(.secondary)
+                }
+            }.frame(width: 190, height: 190).padding(.top, 8)
+            HStack(spacing: 18) {
+                Label("\(manager.activeCount) Active", systemImage: "arrow.down.circle.fill")
+                Label("\(stats.completedCount) Done", systemImage: "checkmark.circle.fill")
+                Label(Format.gigabytes(manager.freeSpace()) + " free", systemImage: "internaldrive")
+            }.font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+        }.frame(maxWidth: .infinity)
     }
 
     private func storageCard(_ stats: Stats) -> some View {
