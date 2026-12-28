@@ -9,7 +9,6 @@ struct SettingsView: View {
     @AppStorage("gimmeAppearanceV2") private var appearanceRaw = GimmeAppearance.liquidGlass.rawValue
     @AppStorage("gimmeAppColor") private var appColorRaw = GimmeAppColor.purple.rawValue
     @AppStorage("gimmeColorScheme") private var colorSchemeRaw = "system"
-    @AppStorage("gimmeTheme") private var themeRaw = GimmeTheme.none.rawValue
     @StateObject private var keepAlive = KeepAliveManager.shared
     @AppStorage("gimmeThreads") private var threads = 4
     @State private var showingFolderPicker = false
@@ -50,54 +49,43 @@ struct SettingsView: View {
 
 
                 Section {
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 72), spacing: 12)], spacing: 14) {
-                        ForEach(GimmeTheme.allCases) { theme in
+                    HStack(spacing: 12) {
+                        ForEach(GimmeAppColor.allCases) { option in
                             Button {
-                                themeRaw = theme.rawValue
+                                appColorRaw = option.rawValue
                             } label: {
                                 VStack(spacing: 6) {
                                     ZStack {
-                                        if let imageName = theme.imageName {
-                                            Image(imageName)
-                                                .resizable()
-                                                .scaledToFill()
-                                                .frame(width: 58, height: 58)
-                                                .clipShape(RoundedRectangle(cornerRadius: 16))
-                                        } else {
-                                            RoundedRectangle(cornerRadius: 16)
-                                                .fill(LinearGradient(colors: theme.tileColors,
-                                                                     startPoint: .topLeading,
-                                                                     endPoint: .bottomTrailing))
-                                                .frame(width: 58, height: 58)
-                                            Image(systemName: theme.symbol)
-                                                .font(.title2.weight(.bold))
+                                        Circle()
+                                            .fill(option.color)
+                                            .frame(width: 48, height: 48)
+                                        if appColorRaw == option.rawValue {
+                                            Circle()
+                                                .stroke(Color.white, lineWidth: 3)
+                                                .frame(width: 52, height: 52)
+                                            Image(systemName: "checkmark")
+                                                .font(.body.weight(.bold))
                                                 .foregroundStyle(.white)
                                         }
-                                        if themeRaw == theme.rawValue {
-                                            RoundedRectangle(cornerRadius: 16)
-                                                .stroke(Color.white, lineWidth: 3)
-                                                .frame(width: 58, height: 58)
-                                        }
                                     }
-                                    Text(theme.label)
-                                        .font(.caption2)
+                                    .frame(height: 54)
+                                    Text(option.label)
+                                        .font(.caption)
                                         .lineLimit(1)
                                         .minimumScaleFactor(0.7)
-                                        .foregroundStyle(themeRaw == theme.rawValue
+                                        .foregroundStyle(appColorRaw == option.rawValue
                                                          ? Color.primary : Color.secondary)
                                 }
                                 .frame(maxWidth: .infinity, minHeight: 44)
                                 .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
-                            .accessibilityLabel(theme.label)
+                            .accessibilityLabel(option.label)
                         }
                     }
                     .padding(.vertical, 6)
                 } header: {
-                    Text("Themes")
-                } footer: {
-                    Text("Pick a game: its art + colors take over the whole app.")
+                    Text("App Color")
                 }
 
                 Section {

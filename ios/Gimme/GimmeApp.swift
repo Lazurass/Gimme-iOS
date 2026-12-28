@@ -42,16 +42,12 @@ struct GimmeApp: App {
     @AppStorage("gimmeAppearanceV2") private var appearanceRaw = GimmeAppearance.liquidGlass.rawValue
     @AppStorage("gimmeAppColor") private var appColorRaw = GimmeAppColor.purple.rawValue
     @AppStorage("gimmeColorScheme") private var colorSchemeRaw = "system"
-    @AppStorage("gimmeTheme") private var themeRaw = GimmeTheme.none.rawValue
 
     private var appearance: GimmeAppearance {
         GimmeAppearance(rawValue: appearanceRaw) ?? .liquidGlass
     }
 
     private var accent: Color {
-        if let themed = (GimmeTheme(rawValue: themeRaw) ?? .none).accent {
-            return themed
-        }
         return (GimmeAppColor(rawValue: appColorRaw) ?? .purple).color
     }
 
@@ -59,7 +55,6 @@ struct GimmeApp: App {
     /// Dark/Light styles force their scheme; Liquid Glass/Purple follow
     /// the segmented choice (System = follow iOS).
     private var effectiveColorScheme: ColorScheme? {
-        if (GimmeTheme(rawValue: themeRaw) ?? .none) != .none { return .dark }
         switch appearance {
         case .dark: return .dark
         case .light: return .light
@@ -78,11 +73,9 @@ struct GimmeApp: App {
                 .environmentObject(DownloadManager.shared)
                 .environmentObject(TorrentManager.shared)
                 .environment(\.gimmeAccent, accent)
-                .environment(\.gimmeAppearance, (GimmeTheme(rawValue: themeRaw) ?? .none) == .none ? appearance : .dark)
-                .environment(\.gimmeTheme, GimmeTheme(rawValue: themeRaw) ?? .none)
+                .environment(\.gimmeAppearance, appearance)
                 .preferredColorScheme(effectiveColorScheme)
                 .tint(accent)
-                .fontDesign((GimmeTheme(rawValue: themeRaw) ?? .none).fontDesign)
         }
     }
 }

@@ -31,7 +31,6 @@ targets:
           base64 -D -i "$SRCROOT/../assets-b64/AppIcon-1024.png.b64" -o "$SRCROOT/Gimme/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png"
           mkdir -p "$SRCROOT/Gimme/Assets.xcassets/GimmeLogo.imageset"
           base64 -D -i "$SRCROOT/../assets-b64/AppIcon-1024.png.b64" -o "$SRCROOT/Gimme/Assets.xcassets/GimmeLogo.imageset/GimmeLogo.png"
-          for f in "$SRCROOT"/../assets-b64/theme-*.jpg.b64; do n=$(basename "$f" .jpg.b64); t=${n#theme-}; mkdir -p "$SRCROOT/Gimme/Assets.xcassets/Theme-$t.imageset"; base64 -D -i "$f" -o "$SRCROOT/Gimme/Assets.xcassets/Theme-$t.imageset/theme-$t.jpg"; done
     dependencies:
       - target: GimmeShare
         embed: true
@@ -44,7 +43,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.lazurass.gimme
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
-        MARKETING_VERSION: "1.6"
+        MARKETING_VERSION: "1.7"
         CURRENT_PROJECT_VERSION: "1"
         SWIFT_VERSION: "5.0"
         TARGETED_DEVICE_FAMILY: "1,2"
@@ -87,7 +86,7 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.lazurass.gimme.share
-        MARKETING_VERSION: "1.6"
+        MARKETING_VERSION: "1.7"
         CURRENT_PROJECT_VERSION: "1"
         SWIFT_VERSION: "5.0"
         TARGETED_DEVICE_FAMILY: "1,2"
@@ -115,7 +114,7 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.lazurass.gimme.widgets
-        MARKETING_VERSION: "1.6"
+        MARKETING_VERSION: "1.7"
         CURRENT_PROJECT_VERSION: "1"
         SWIFT_VERSION: "5.0"
         TARGETED_DEVICE_FAMILY: "1,2"

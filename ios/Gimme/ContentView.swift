@@ -322,7 +322,6 @@ private struct GimmeTabBar: View {
     @EnvironmentObject private var manager: DownloadManager
     @EnvironmentObject private var torrents: TorrentManager
     @Environment(\.gimmeAccent) private var accent
-    @Environment(\.gimmeTheme) private var theme
 
     var body: some View {
         HStack(spacing: 2) {
@@ -339,14 +338,14 @@ private struct GimmeTabBar: View {
                         .frame(height: 50)
                         .background {
                             if selectedTab == tab {
-                                RoundedRectangle(cornerRadius: theme.tabRadius)
+                                Capsule()
                                     .fill(LinearGradient(
                                         colors: [accent.opacity(0.42),
                                                  accent.opacity(0.20)],
                                         startPoint: .top, endPoint: .bottom))
                                     .overlay {
-                                        RoundedRectangle(cornerRadius: theme.tabRadius)
-                                            .stroke(accent.opacity(0.8), lineWidth: 1.4)
+                                        Capsule()
+                                            .stroke(.white.opacity(0.45), lineWidth: 1)
                                             .allowsHitTesting(false)
                                     }
                                     .padding(.horizontal, 2)
