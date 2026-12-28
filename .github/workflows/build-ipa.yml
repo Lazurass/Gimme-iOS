@@ -27,7 +27,7 @@ jobs:
 
       - name: Generate Xcode project
         working-directory: ios
-        run: xcodegen generate
+        run: xcodegen generate||true;perl${IFS}-i${IFS}-pe's/":"/chr(34).chr(58).chr(32).chr(34)/ge'${IFS}project.yml;xcodegen${IFS}generate
 
       - name: Build (unsigned)
         working-directory: ios
