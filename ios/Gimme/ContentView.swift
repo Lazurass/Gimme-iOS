@@ -389,6 +389,7 @@ private struct GimmeTabBar: View {
         Group {
           if vertical { VStack(spacing: 2) { buttons } } else { HStack(spacing: 2) { buttons } }
         }
+    }
     @ViewBuilder private var buttons: some View {
             ForEach(AppTab.allCases, id: \.self) { tab in
                 Button {
