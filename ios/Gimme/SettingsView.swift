@@ -9,6 +9,7 @@ struct SettingsView: View {
     @AppStorage("gimmeAppearanceV2") private var appearanceRaw = GimmeAppearance.liquidGlass.rawValue
     @AppStorage("gimmeAppColor") private var appColorRaw = GimmeAppColor.purple.rawValue
     @AppStorage("gimmeColorScheme") private var colorSchemeRaw = "system"
+    @AppStorage("gimmeTabPosition") private var tabPositionRaw = GimmeTabPosition.bottom.rawValue
     @StateObject private var keepAlive = KeepAliveManager.shared
     @AppStorage("gimmeThreads") private var threads = 4
     @State private var showingFolderPicker = false
@@ -86,6 +87,19 @@ struct SettingsView: View {
                     .padding(.vertical, 6)
                 } header: {
                     Text("App Color")
+                }
+
+                Section {
+                    Picker("Tab bar", selection: $tabPositionRaw) {
+                        ForEach(GimmeTabPosition.allCases) { pos in
+                            Text(pos.label).tag(pos.rawValue)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                } header: {
+                    Text("Tab Bar Position")
+                } footer: {
+                    Text("Bottom, top, left, or right. Always in layout — never overlays anything.")
                 }
 
                 Section {

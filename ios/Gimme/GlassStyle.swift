@@ -201,9 +201,7 @@ private struct GimmeCardModifier<S: Shape>: ViewModifier {
         if appearance.glassEnabled {
             // Translucent: the coloured backdrop glows through, like
             // real Liquid Glass, but it is a plain gradient fill.
-            return AnyShapeStyle(LinearGradient(
-                colors: [Color.white.opacity(0.14), Color.white.opacity(0.05)],
-                startPoint: .topLeading, endPoint: .bottomTrailing))
+            return AnyShapeStyle(Color(red: 0.07, green: 0.06, blue: 0.11).opacity(0.92))
         }
         return AnyShapeStyle(Color(.secondarySystemBackground).opacity(0.72))
     }
@@ -290,16 +288,8 @@ struct GimmeBackground: View {
                 // Colour fields behind the glass: without something
                 // colourful to refract, Liquid Glass reads as flat gray.
                 RadialGradient(
-                    colors: [accent.opacity(appearance == .purple ? 0.55 : 0.42), .clear],
+                    colors: [accent.opacity(0.38), .clear],
                     center: UnitPoint(x: 0.85, y: -0.05),
-                    startRadius: 0, endRadius: 460)
-                RadialGradient(
-                    colors: [Color(red: 0.15, green: 0.35, blue: 1.0).opacity(0.30), .clear],
-                    center: UnitPoint(x: 0.05, y: 0.45),
-                    startRadius: 0, endRadius: 420)
-                RadialGradient(
-                    colors: [Color(red: 0.85, green: 0.25, blue: 0.95).opacity(0.22), .clear],
-                    center: UnitPoint(x: 0.95, y: 1.05),
                     startRadius: 0, endRadius: 460)
             }
         }
@@ -314,10 +304,15 @@ struct GimmeBackground: View {
             return [Color(red: 0.10, green: 0.04, blue: 0.20),
                     Color(red: 0.05, green: 0.02, blue: 0.10)]
         case .liquidGlass:
-            return [Color(red: 0.05, green: 0.04, blue: 0.12),
-                    Color(red: 0.02, green: 0.02, blue: 0.06)]
+            return [Color.black, Color(red: 0.03, green: 0.02, blue: 0.07)]
         case .dark:
             return [Color.black, Color(red: 0.07, green: 0.07, blue: 0.09)]
         }
     }
+}
+
+enum GimmeTabPosition: String, CaseIterable, Identifiable {
+    case bottom, top, left, right
+    var id: String { rawValue }
+    var label: String { rawValue.capitalized }
 }

@@ -59,6 +59,7 @@ struct ContentView: View {
     @State private var selectedTab: AppTab = .browser
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage("gimmeClipboardWatcher") private var clipboardWatcher = true
+    @AppStorage("gimmeTabPosition") private var tabPositionRaw = GimmeTabPosition.bottom.rawValue
     @State private var clipboardLink: String?
     @StateObject private var social = SocialCoordinator()
     @StateObject private var store = StoreManager()
@@ -76,7 +77,23 @@ struct ContentView: View {
         // toolbars all clear it by construction.
         ZStack {
             GimmeBackground()
-            VStack(spacing: 0) {
+            Group {
+              if tabPosition == .left || tabPosition == .right {
+                HStack(spacing: 0) {
+                    if tabPosition == .left && !keyboardVisible { GimmeTabBar(selectedTab: $selectedTab, vertical: true) }
+                    tabContent
+                    if tabPosition == .right && !keyboardVisible { GimmeTabBar(selectedTab: $selectedTab, vertical: true) }
+                }
+              } else {
+                VStack(spacing: 0) {
+                    if tabPosition == .top && !keyboardVisible { GimmeTabBar(selectedTab: $selectedTab, vertical: false) }
+                    tabContent
+                    if tabPosition == .bottom && !keyboardVisible { GimmeTabBar(selectedTab: $selectedTab, vertical: false) }
+                }
+              }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            if false {
                 // Only the selected tab is in the hierarchy. Keeping
                 // all visited tabs alive meant Downloads/Library/
                 // Store/Settings bodies re-rendered on every progress
@@ -101,9 +118,6 @@ struct ContentView: View {
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                if !keyboardVisible {
-                    GimmeTabBar(selectedTab: $selectedTab)
-                }
             }
         }
         // No animation/transition on the bar: animating it in/out
@@ -232,6 +246,23 @@ struct ContentView: View {
     }
 
 
+    private var tabPosition: GimmeTabPosition {
+        GimmeTabPosition(rawValue: tabPositionRaw) ?? .bottom
+    }
+    @ViewBuilder private var tabContent: some View {
+        Group {
+            switch selectedTab {
+            case .browser: BrowserView(model: browser)
+            case .downloads: DownloadsView()
+            case .library: LibraryView()
+            case .store: StoreView(store: store) { selectedTab = .downloads }
+            case .torrent: TorrentView()
+            case .settings: SettingsView(browser: browser)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
     /// Clipboard watcher: on becoming active, prompt once per copied link.
     /// No background polling (iOS forbids it); reading the pasteboard may
     /// show the system paste banner.
@@ -319,12 +350,16 @@ extension ContentView {
 /// its own view so badge updates don't re-render the tab content.
 private struct GimmeTabBar: View {
     @Binding var selectedTab: AppTab
+    var vertical = false
     @EnvironmentObject private var manager: DownloadManager
     @EnvironmentObject private var torrents: TorrentManager
     @Environment(\.gimmeAccent) private var accent
 
     var body: some View {
-        HStack(spacing: 2) {
+        Group {
+          if vertical { VStack(spacing: 2) { buttons } } else { HStack(spacing: 2) { buttons } }
+        }
+    @ViewBuilder private var buttons: some View {
             ForEach(AppTab.allCases, id: \.self) { tab in
                 Button {
                     if selectedTab != tab {
@@ -333,15 +368,15 @@ private struct GimmeTabBar: View {
                 } label: {
                     Image(systemName: tab.icon)
                         .font(.system(size: 21, weight: .semibold))
-                        .foregroundStyle(selectedTab == tab ? accent : Color.primary.opacity(0.75))
-                        .frame(maxWidth: .infinity)
+                        .foregroundStyle(selectedTab == tab ? Color.white : Color.primary.opacity(0.75))
+                        .frame(width: vertical ? 50 : nil)
+                        .frame(maxWidth: vertical ? nil : .infinity)
                         .frame(height: 50)
                         .background {
                             if selectedTab == tab {
                                 Capsule()
                                     .fill(LinearGradient(
-                                        colors: [accent.opacity(0.42),
-                                                 accent.opacity(0.20)],
+                                        colors: [accent, accent.opacity(0.75)],
                                         startPoint: .top, endPoint: .bottom))
                                     .overlay {
                                         Capsule()
@@ -371,15 +406,18 @@ private struct GimmeTabBar: View {
                 .accessibilityLabel(tab.label)
                 .accessibilityAddTraits(selectedTab == tab ? [.isSelected] : [])
             }
-        }
-        .padding(.horizontal, 8)
+    }
+        .padding(.horizontal, vertical ? 5 : 8)
+        .padding(.vertical, vertical ? 8 : 0)
         .padding(.vertical, 5)
         // NOT interactive glass: an interactive glassEffect on the
         // container competes with the buttons inside it for touches.
-        .gimmeGlassCapsule()
-        .padding(.horizontal, 14)
-        .padding(.top, 4)
-        .padding(.bottom, 4)
+        .background(Color(red: 0.05, green: 0.04, blue: 0.09).opacity(0.95),
+                    in: RoundedRectangle(cornerRadius: 28))
+        .overlay { RoundedRectangle(cornerRadius: 28).stroke(accent.opacity(0.45), lineWidth: 1).allowsHitTesting(false) }
+        .shadow(color: accent.opacity(0.35), radius: 16, y: 4)
+        .padding(.horizontal, vertical ? 6 : 14)
+        .padding(.vertical, vertical ? 14 : 4)
     }
 
     private func badgeCount(for tab: AppTab) -> Int {
