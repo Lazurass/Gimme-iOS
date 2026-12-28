@@ -65,6 +65,9 @@ struct ContentView: View {
     @StateObject private var store = StoreManager()
     @State private var pendingDuplicate: (url: URL, headers: [String: String], name: String)?
     @State private var keyboardVisible = false
+    @State private var showSplash = true
+    @State private var splashScale: CGFloat = 0.7
+    @State private var splashOpacity = 0.0
     @Environment(\.gimmeAccent) private var accent
 
     var body: some View {
@@ -155,6 +158,27 @@ struct ContentView: View {
             Text(social.errorMessage ?? "")
         }
         .overlay {
+            if showSplash {
+                ZStack {
+                    Color.black.ignoresSafeArea()
+                    RadialGradient(colors: [accent.opacity(0.45), .clear],
+                                   center: .center, startRadius: 0, endRadius: 340)
+                        .ignoresSafeArea()
+                    VStack(spacing: 14) {
+                        Image("GimmeLogo")
+                            .resizable().scaledToFit().frame(width: 120, height: 120)
+                            .clipShape(RoundedRectangle(cornerRadius: 28))
+                            .shadow(color: accent.opacity(0.8), radius: 34)
+                        Text("GIMME").font(.system(size: 40, weight: .black, design: .rounded))
+                            .foregroundStyle(.white).tracking(6)
+                        Text("downloads, but pretty").font(.subheadline)
+                            .foregroundStyle(.white.opacity(0.6))
+                    }
+                    .scaleEffect(splashScale).opacity(splashOpacity)
+                }
+                .allowsHitTesting(false)
+                .transition(.opacity)
+            }
             if let platform = social.resolvingPlatform {
                 VStack(spacing: 12) {
                     ProgressView()
@@ -166,6 +190,12 @@ struct ContentView: View {
             }
         }
         .onAppear {
+            withAnimation(.spring(response: 0.65, dampingFraction: 0.72)) {
+                splashScale = 1.0; splashOpacity = 1.0
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.15) {
+                withAnimation(.easeOut(duration: 0.45)) { showSplash = false }
+            }
             social.onPick = { option, result in
                 startSocialDownload(option, from: result)
             }
