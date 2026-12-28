@@ -1914,8 +1914,22 @@ extension DownloadManager: URLSessionDownloadDelegate {
 
             if let error {
                 let nsError = error as NSError
+                let transient = [NSURLErrorNetworkConnectionLost, NSURLErrorTimedOut,
+                                 NSURLErrorCannotConnectToHost, NSURLErrorNotConnectedToInternet,
+                                 NSURLErrorDNSLookupFailed, NSURLErrorResourceUnavailable]
+                    .contains(nsError.code)
+                    || error.localizedDescription.lowercased().contains("interrupted")
                 if nsError.code == NSURLErrorCancelled {
                     self.update(id) { $0.state = .paused }
+                } else if transient {
+                    // Framework interrupted / connection lost: auto-resume
+                    // from resume data instead of failing the download.
+                    self.update(id) { $0.state = .paused; $0.errorMessage = nil }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
+                        guard let self, let rec = self.records.first(where: { $0.id == id }),
+                              rec.state == .paused else { return }
+                        self.resume(rec)
+                    }
                 } else {
                     self.update(id) {
                         $0.state = .failed
