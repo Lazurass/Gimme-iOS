@@ -250,8 +250,8 @@ extension View {
 }
 
 @available(iOS 26.0, *)
-private func gimmeGlassMaterial(tint: Color?, interactive: Bool) -> Glass {
-    var glass = Glass.regular
+private func gimmeGlassMaterial(tint: Color?, interactive: Bool) -> SwiftUI.Glass {
+    var glass = SwiftUI.Glass.regular
     if let tint {
         glass = glass.tint(tint)
     }
