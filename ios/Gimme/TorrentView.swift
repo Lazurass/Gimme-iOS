@@ -34,7 +34,7 @@ struct TorrentView: View {
     var body: some View {
         NavigationStack {
             List {
-                headerRow(headerCard)
+                headerRow(swarmHeader)
                 headerRow(importButton)
                 headerRow(magnetBar)
                 headerRow(noteCard)
@@ -119,6 +119,19 @@ struct TorrentView: View {
             .selectionDisabled(true)
     }
 
+    private var swarmHeader: some View {
+        VStack(spacing: 8) {
+            ZStack {
+                ForEach(0..<18, id: \.self) { i in
+                    Circle().fill(accent.opacity(i % 3 == 0 ? 0.95 : 0.35)).frame(width: i % 3 == 0 ? 10 : 6, height: i % 3 == 0 ? 10 : 6)
+                        .offset(x: CGFloat((i * 37) % 180 - 90), y: CGFloat((i * 53) % 90 - 45))
+                }
+                Image(systemName: "magnet").font(.system(size: 34, weight: .bold)).foregroundStyle(accent)
+            }.frame(height: 110)
+            Text("Torrent").font(.largeTitle.weight(.bold))
+            Text("\(torrents.records.count) torrents · swarm").font(.caption).foregroundStyle(.secondary)
+        }.frame(maxWidth: .infinity)
+    }
     private var headerCard: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 12) {

@@ -47,6 +47,12 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
+                Section {
+                    HStack(spacing: 14) {
+                        Image(systemName: "arrow.down.circle.fill").font(.system(size: 44)).foregroundStyle(accent)
+                        VStack(alignment: .leading) { Text("Gimme").font(.title2.weight(.bold)); Text(versionText).font(.caption).foregroundStyle(.secondary) }
+                    }.padding(.vertical, 6)
+                }
 
 
                 Section {
