@@ -59,6 +59,7 @@ struct ContentView: View {
     @State private var selectedTab: AppTab = .browser
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage("gimmeClipboardWatcher") private var clipboardWatcher = true
+    @AppStorage("gimmeAppearanceV2") private var appearanceRaw = "liquidGlass"
     @AppStorage("gimmeTabPositionV2") private var tabPositionRaw = GimmeTabPosition.left.rawValue
     @State private var clipboardLink: String?
     @StateObject private var social = SocialCoordinator()
@@ -81,7 +82,20 @@ struct ContentView: View {
         ZStack {
             GimmeBackground()
             Group {
-              if tabPosition == .left || tabPosition == .right {
+              if appearanceRaw == "minimalist" {
+                VStack(spacing: 0) {
+                    HStack {
+                        Image("GimmeLogo").resizable().scaledToFit().frame(width: 28, height: 28).clipShape(RoundedRectangle(cornerRadius: 7))
+                        Text("Gimme").font(.headline)
+                        Spacer()
+                        Button { selectedTab = .library } label: { Image(systemName: "folder").frame(width: 40, height: 40).background(Color.white.opacity(0.08), in: Circle()) }
+                        Menu {
+                            ForEach(AppTab.allCases, id: \.self) { tab in Button(tab.label, systemImage: tab.icon) { selectedTab = tab } }
+                        } label: { Image(systemName: "ellipsis").frame(width: 40, height: 40).background(Color.white.opacity(0.08), in: Circle()) }
+                    }.padding(.horizontal, 16).padding(.vertical, 8).foregroundStyle(.white)
+                    tabContent
+                }
+              } else if tabPosition == .left || tabPosition == .right {
                 HStack(spacing: 0) {
                     if tabPosition == .left && !keyboardVisible { GimmeTabBar(selectedTab: $selectedTab, vertical: true) }
                     tabContent
