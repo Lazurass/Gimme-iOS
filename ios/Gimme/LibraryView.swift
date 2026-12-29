@@ -544,6 +544,7 @@ struct LibraryView: View {
 // MARK: - Card + thumbnails
 
 private struct LibraryCard: View {
+    @Environment(\.gimmeAccent) private var accent
     let item: LibraryItem
 
     var body: some View {
@@ -565,7 +566,7 @@ private struct LibraryCard: View {
                 .minimumScaleFactor(0.8)
         }
         .padding(12)
-        .gimmeCard(cornerRadius: 22)
+        .background(Color.white.opacity(0.06)).clipShape(RoundedRectangle(cornerRadius:24)).overlay(RoundedRectangle(cornerRadius:24).stroke(accent.opacity(0.35)))
         .contentShape(Rectangle())
     }
 }

@@ -51,7 +51,7 @@ struct SettingsView: View {
                     HStack(spacing: 14) {
                         Image(systemName: "arrow.down.circle.fill").font(.system(size: 64)).shadow(color: accent.opacity(0.8), radius: 18).foregroundStyle(accent)
                         VStack(alignment: .leading) { Text("Gimme").font(.largeTitle.weight(.bold)); Text(versionText).font(.caption).foregroundStyle(.secondary) }
-                    }.padding(.vertical, 6)
+                    }.padding(18).background(LinearGradient(colors:[accent.opacity(0.45),Color.black],startPoint:.topLeading,endPoint:.bottomTrailing)).clipShape(RoundedRectangle(cornerRadius:24))
                 }
 
 
@@ -90,7 +90,7 @@ struct SettingsView: View {
                             .accessibilityLabel(option.label)
                         }
                     }
-                    .padding(.vertical, 6)
+                    .padding(18).background(LinearGradient(colors:[accent.opacity(0.45),Color.black],startPoint:.topLeading,endPoint:.bottomTrailing)).clipShape(RoundedRectangle(cornerRadius:24))
                 } header: {
                     Text("App Color")
                 }
