@@ -49,8 +49,8 @@ struct SettingsView: View {
             Form {
                 Section {
                     HStack(spacing: 14) {
-                        Image(systemName: "arrow.down.circle.fill").font(.system(size: 44)).foregroundStyle(accent)
-                        VStack(alignment: .leading) { Text("Gimme").font(.title2.weight(.bold)); Text(versionText).font(.caption).foregroundStyle(.secondary) }
+                        Image(systemName: "arrow.down.circle.fill").font(.system(size: 64)).shadow(color: accent.opacity(0.8), radius: 18).foregroundStyle(accent)
+                        VStack(alignment: .leading) { Text("Gimme").font(.largeTitle.weight(.bold)); Text(versionText).font(.caption).foregroundStyle(.secondary) }
                     }.padding(.vertical, 6)
                 }
 

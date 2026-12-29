@@ -119,6 +119,8 @@ struct LibraryView: View {
         return NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
+                    HStack(spacing: 14) {
+                        ZStack { Circle().stroke(accent.opacity(0.25), lineWidth: 8); Circle().trim(from: 0, to: 0.72).stroke(accent, style: StrokeStyle(lineWidth: 8, lineCap: .round)).rotationEffect(.degrees(-90)); Image(systemName: "folder.fill").foregroundStyle(accent) }.frame(width: 64, height: 64)
                     VStack(alignment: .leading, spacing: 1) {
                         Text("Library")
                             .font(.largeTitle.weight(.bold))
@@ -129,6 +131,7 @@ struct LibraryView: View {
                             .foregroundStyle(.secondary)
                             .lineLimit(2)
                             .truncationMode(.tail)
+                    }
                     }
 
                     categoryChips
@@ -175,7 +178,7 @@ struct LibraryView: View {
                     if visible.isEmpty {
                         emptyCard
                     } else {
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 12)],
+                        LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)],
                                   spacing: 12) {
                             ForEach(visible) { item in
                                 LibraryCard(item: item)
@@ -547,7 +550,7 @@ private struct LibraryCard: View {
         VStack(alignment: .leading, spacing: 8) {
             ThumbnailView(item: item)
                 .frame(maxWidth: .infinity)
-                .frame(height: 110)
+                .frame(height: 170)
                 .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
             Text(item.filename)
                 .font(.subheadline.weight(.medium))
