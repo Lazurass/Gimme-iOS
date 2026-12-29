@@ -459,6 +459,9 @@ extension BrowserModel: WKNavigationDelegate {
         let nsError = error as NSError
         // -999 = cancelled (we intercepted it as a download, or user stopped).
         if nsError.code == NSURLErrorCancelled { return }
+        let ns = error as NSError
+        // 102 frame load interrupted = download navigation we cancelled; -999 cancelled.
+        if ns.code == 102 || ns.code == NSURLErrorCancelled { return }
         alertMessage = error.localizedDescription
     }
 }
