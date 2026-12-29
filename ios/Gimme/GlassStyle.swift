@@ -55,7 +55,6 @@ enum GimmeAppColor: String, CaseIterable, Identifiable {
         switch self {
         case .blue: return "Blue"
         case .purple: return "Purple"
-        case .minimalist: return "Minimalist"
         case .green: return "Green"
         case .orange: return "Orange"
         case .pink: return "Pink"
@@ -309,8 +308,8 @@ struct GimmeBackground: View {
                     Color(red: 0.05, green: 0.02, blue: 0.10)]
         case .liquidGlass:
             return [Color.black, Color(red: 0.03, green: 0.02, blue: 0.07)]
-        case .dark:
-            return [Color.black, Color(red: 0.07, green: 0.07, blue: 0.09)]
+        case .dark, .minimalist:
+            return [Color.black, Color.black]
         }
     }
 }
