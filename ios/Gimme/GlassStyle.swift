@@ -12,6 +12,7 @@ enum GimmeAppearance: String, CaseIterable, Identifiable {
     case dark
     case light
     case purple
+    case minimalist
 
     var id: String { rawValue }
 
@@ -21,6 +22,7 @@ enum GimmeAppearance: String, CaseIterable, Identifiable {
         case .dark: return "Dark"
         case .light: return "Light"
         case .purple: return "Purple"
+        case .minimalist: return "Minimalist"
         }
     }
 
@@ -42,6 +44,7 @@ enum GimmeAppearance: String, CaseIterable, Identifiable {
 enum GimmeAppColor: String, CaseIterable, Identifiable {
     case blue
     case purple
+    case minimalist
     case green
     case orange
     case pink
@@ -52,6 +55,7 @@ enum GimmeAppColor: String, CaseIterable, Identifiable {
         switch self {
         case .blue: return "Blue"
         case .purple: return "Purple"
+        case .minimalist: return "Minimalist"
         case .green: return "Green"
         case .orange: return "Orange"
         case .pink: return "Pink"

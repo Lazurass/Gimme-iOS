@@ -28,6 +28,7 @@ private enum TransferFilter: String, CaseIterable {
 
 struct DownloadsView: View {
     @Environment(\.gimmeAccent) private var accent
+    @AppStorage("gimmeAppearanceV2") private var appearanceRaw = "liquidGlass"
     @EnvironmentObject private var manager: DownloadManager
     @EnvironmentObject private var torrents: TorrentManager
     @EnvironmentObject private var social: SocialCoordinator
@@ -82,8 +83,9 @@ struct DownloadsView: View {
         let counts = filterCounts
         return NavigationStack {
             List(selection: $selection) {
+                if appearanceRaw == "minimalist" { headerRow(minimalistHero) }
                 headerRow(pasteBar)
-                headerRow(ringHeader(stats))
+                if appearanceRaw == "minimalist" { headerRow(worksWith) } else { headerRow(ringHeader(stats)) }
                 headerRow(EmptyView())
                 headerRow(compactStatsRow(stats))
                 headerRow(transfersHeader)
@@ -427,6 +429,20 @@ struct DownloadsView: View {
             .selectionDisabled(true)
     }
 
+    private var minimalistHero: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Paste anything.\nLet it cook.").font(.system(size: 38, weight: .bold))
+            Text("Works with curl, wget and aria2c too.").foregroundStyle(.secondary)
+        }.frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 10)
+    }
+    private var worksWith: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Works with").font(.caption).foregroundStyle(.secondary)
+            ForEach([("link","Link","https://…","URL"),("doc.on.clipboard","Copy as cURL","From your browser","curl"),("chevron.left.forwardslash.chevron.right","Command","wget · aria2c","wget"),("safari","Browse and catch","Built-in browser","WEB"),("list.bullet","Import a list","Paste many links, one per line","TXT")], id: \.0) { row in
+                HStack { Image(systemName: row.0).foregroundStyle(Color.orange).frame(width: 28); Text(row.1).fontWeight(.medium); Text(row.2).foregroundStyle(.secondary).lineLimit(1); Spacer(); Text(row.3).font(.caption2.weight(.bold)).padding(.horizontal,8).padding(.vertical,4).background(Color.white.opacity(0.08), in: Capsule()) }
+            }
+        }.padding(16).background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 22))
+    }
     // MARK: - Paste bar
 
     private var pasteBar: some View {
@@ -924,6 +940,15 @@ struct DownloadsView: View {
                 inputError = "That magnet link doesn't look valid."
             }
             return
+        }
+        // curl/wget/aria2c + multi-link lists: pull every URL out.
+        let found = text.components(separatedBy: CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "'\"")))
+            .filter { $0.lowercased().hasPrefix("http://") || $0.lowercased().hasPrefix("https://") }
+        if found.count > 1 || text.lowercased().hasPrefix("curl ") || text.lowercased().hasPrefix("wget ") || text.lowercased().contains("aria2c") {
+            var added = 0
+            for link in found { if let u = URL(string: link), manager.addDownload(url: u, allowDuplicate: true) { added += 1 } }
+            if added > 0 { urlText = ""; infoMessage = "Added \(added) download\(added == 1 ? "" : "s")."; return }
+            inputError = "No link found in that command."; return
         }
         var candidate = text
         if !candidate.lowercased().hasPrefix("http://")

@@ -22,6 +22,11 @@ struct SettingsView: View {
     @AppStorage("gimmeSocialDownloads") private var socialDownloads = true
     @AppStorage("gimmeSaveSocialToPhotos") private var saveSocialToPhotos = true
     @AppStorage("gimmeZipMode") private var zipMode = "stream"
+    @AppStorage("gimmeKeepScreenOn") private var keepScreenOn = false
+    @AppStorage("gimmeUseCellular") private var useCellular = true
+    @AppStorage("gimmeRetryAttempts") private var retryAttempts = 5
+    @AppStorage("gimmeSpeedProfile") private var speedProfile = "Standard"
+    @AppStorage("gimmeExtractAfter") private var extractAfter = false
 
     private func timeBinding(_ minutes: Binding<Int>) -> Binding<Date> {
         Binding(
@@ -47,6 +52,16 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
+                Section("Minimalist") {
+                    Picker("Speed profile", selection: $speedProfile) { ForEach(["Data Saver","Standard","Boost"], id: \.self) { Text($0) } }
+                        .onChange(of: speedProfile) { _, v in threads = v == "Boost" ? 16 : (v == "Data Saver" ? 4 : 8) }
+                    Toggle("Keep screen on while downloading", isOn: $keepScreenOn)
+                        .onChange(of: keepScreenOn) { _, v in UIApplication.shared.isIdleTimerDisabled = v }
+                    Toggle("Use cellular data", isOn: $useCellular)
+                    Stepper("Retry attempts: \(retryAttempts)", value: $retryAttempts, in: 0...10)
+                    Toggle("Extract archives after download", isOn: $extractAfter)
+                    Text("gimme://add?url=…  ·  gimme://browse?url=…").font(.caption.monospaced()).foregroundStyle(.secondary)
+                }
                 Section {
                     HStack(spacing: 14) {
                         Image(systemName: "arrow.down.circle.fill").font(.system(size: 64)).shadow(color: accent.opacity(0.8), radius: 18).foregroundStyle(accent)
