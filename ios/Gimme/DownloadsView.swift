@@ -439,7 +439,7 @@ struct DownloadsView: View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Works with").font(.caption).foregroundStyle(.secondary)
             ForEach([("link","Link","https://…","URL"),("doc.on.clipboard","Copy as cURL","From your browser","curl"),("chevron.left.forwardslash.chevron.right","Command","wget · aria2c","wget"),("safari","Browse and catch","Built-in browser","WEB"),("list.bullet","Import a list","Paste many links, one per line","TXT")], id: \.0) { row in
-                HStack { Image(systemName: row.0).foregroundStyle(Color.orange).frame(width: 28); Text(row.1).fontWeight(.medium).lineLimit(1).fixedSize(); Text(row.2).foregroundStyle(.secondary).lineLimit(1); Spacer(); Text(row.3).font(.caption2.weight(.bold)).padding(.horizontal,8).padding(.vertical,4).background(Color.white.opacity(0.08), in: Capsule()) }
+                HStack { Image(systemName: row.0).foregroundStyle(accent).frame(width: 28); Text(row.1).fontWeight(.medium).lineLimit(1).fixedSize(); Text(row.2).foregroundStyle(.secondary).lineLimit(1); Spacer(); Text(row.3).font(.caption2.weight(.bold)).padding(.horizontal,8).padding(.vertical,4).background(Color.white.opacity(0.08), in: Capsule()) }
             }
         }.padding(16).background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 22))
     }
