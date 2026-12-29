@@ -44,7 +44,6 @@ enum GimmeAppearance: String, CaseIterable, Identifiable {
 enum GimmeAppColor: String, CaseIterable, Identifiable {
     case blue
     case purple
-    case minimalist
     case green
     case orange
     case pink
