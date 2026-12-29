@@ -122,7 +122,7 @@ final class DownloadManager: NSObject, ObservableObject {
     override init() {
         let defaults = UserDefaults.standard
         allowCellular = defaults.object(forKey: "allowCellular") as? Bool ?? true
-        let storedMax = defaults.object(forKey: "maxSimultaneous") as? Int ?? 3
+        let storedMax = defaults.object(forKey: "maxSimultaneous") as? Int ?? 2
         maxSimultaneous = min(5, max(1, storedMax))
         notificationsEnabled = defaults.object(forKey: "notificationsEnabled") as? Bool ?? true
         customFolderName = defaults.string(forKey: "gimmeDownloadFolderName")
@@ -908,7 +908,7 @@ final class DownloadManager: NSObject, ObservableObject {
     /// Connections-per-file setting; Auto (0) means 8 for segmented.
     private var segmentedConnectionsSetting: Int {
         let stored = UserDefaults.standard.object(forKey: "gimmeThreads") as? Int ?? 4
-        return stored == 0 ? 8 : min(16, max(1, stored))
+        return stored == 0 ? 16 : min(16, max(1, stored))
     }
 
     private func startTask(for record: DownloadRecord) -> Bool {
@@ -1215,7 +1215,7 @@ final class DownloadManager: NSObject, ObservableObject {
             record.totalBytes = state.totalBytes
             if let mime = state.mimeType { record.mimeType = mime }
         }
-        if now.timeIntervalSince(lastProgressSave) > 2 {
+        if now.timeIntervalSince(lastProgressSave) > 5 {
             lastProgressSave = now
             save()
         }

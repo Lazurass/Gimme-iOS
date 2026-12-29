@@ -28,6 +28,8 @@ final class SegmentedProbe: NSObject, URLSessionDataDelegate {
         }
         self.completion = completion
         var request = URLRequest(url: url)
+        request.networkServiceType = .responsiveData
+        request.cachePolicy = .reloadIgnoringLocalCacheData
         request.allowsCellularAccess = allowCellular
         request.setValue("bytes=0-0", forHTTPHeaderField: "Range")
         for (key, value) in record.headers where key.lowercased() != "range" {
@@ -185,6 +187,9 @@ final class SegmentedDownload: NSObject, URLSessionDataDelegate {
             let config = URLSessionConfiguration.default
             config.httpMaximumConnectionsPerHost = self.state.connections
             config.timeoutIntervalForRequest = 60
+            config.waitsForConnectivity = true
+            config.requestCachePolicy = .reloadIgnoringLocalCacheData
+            config.multipathServiceType = .aggregate
             self.session = URLSession(configuration: config, delegate: self,
                                       delegateQueue: self.queue)
             for index in self.state.segments.indices
@@ -227,6 +232,8 @@ final class SegmentedDownload: NSObject, URLSessionDataDelegate {
         let segment = state.segments[index]
         guard !segment.isComplete else { return }
         var request = URLRequest(url: url)
+        request.networkServiceType = .responsiveData
+        request.cachePolicy = .reloadIgnoringLocalCacheData
         request.allowsCellularAccess = allowCellular
         request.setValue("bytes=\(segment.nextOffset)-\(segment.end)",
                          forHTTPHeaderField: "Range")
@@ -260,7 +267,7 @@ final class SegmentedDownload: NSObject, URLSessionDataDelegate {
 
     private func reportProgress(force: Bool = false) {
         let now = Date()
-        guard force || now.timeIntervalSince(lastProgressReport) >= 0.5 else { return }
+        guard force || now.timeIntervalSince(lastProgressReport) >= 1.0 else { return }
         lastProgressReport = now
         let snapshot = state
         DispatchQueue.main.async { self.onProgress(snapshot) }
