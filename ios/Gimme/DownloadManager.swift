@@ -364,7 +364,7 @@ final class DownloadManager: NSObject, ObservableObject {
         let now = Date()
         for record in records where record.state == .downloading {
             if let snap = stallSnapshot[record.id], snap.bytes == record.bytesDownloaded {
-                guard now.timeIntervalSince(snap.since) >= 45 else { continue }
+                guard now.timeIntervalSince(snap.since) >= (record.bytesDownloaded == 0 ? 20 : 45) else { continue }
                 stallSnapshot[record.id] = (record.bytesDownloaded, now)
                 restartStalled(record)
             } else {
@@ -382,7 +382,12 @@ final class DownloadManager: NSObject, ObservableObject {
             return
         }
         if let engine = segmentedEngines.removeValue(forKey: record.id) {
-            engine.stop()
+            engine.stop(reportProgress: false)
+            if record.bytesDownloaded == 0 {
+                update(record.id) { $0.segmentState = nil; $0.errorMessage = nil }
+                if let fresh = records.first(where: { $0.id == record.id }) { _ = startBackgroundTask(for: fresh) }
+                save(); updateSegmentedBackgroundTask(); return
+            }
             update(record.id) { $0.state = .queued; $0.errorMessage = nil }
             save(); startNextIfNeeded(); updateSegmentedBackgroundTask()
             return
@@ -908,7 +913,7 @@ final class DownloadManager: NSObject, ObservableObject {
     /// Connections-per-file setting; Auto (0) means 8 for segmented.
     private var segmentedConnectionsSetting: Int {
         let stored = UserDefaults.standard.object(forKey: "gimmeThreads") as? Int ?? 4
-        return stored == 0 ? 16 : min(16, max(1, stored))
+        return stored == 0 ? 8 : min(16, max(1, stored))
     }
 
     private func startTask(for record: DownloadRecord) -> Bool {
