@@ -19,6 +19,13 @@ struct HomeView: View {
     @State private var shareItem: ShareItem?
     @State private var message: String?
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var rowTransition: AnyTransition {
+        .asymmetric(insertion: .move(edge: .bottom).combined(with: .opacity),
+                    removal: .scale(scale: 0.9).combined(with: .opacity))
+    }
+
     private var active: [DownloadRecord] {
         manager.records.filter { $0.state != .completed }.sorted { $0.createdAt > $1.createdAt }
     }
@@ -34,11 +41,11 @@ struct HomeView: View {
                 LazyVStack(alignment: .leading, spacing: 18) {
                     if !active.isEmpty {
                         heading("NOW")
-                        ForEach(active) { activeRow($0) }
+                        ForEach(active) { activeRow($0).transition(rowTransition) }
                     }
                     if !saved.isEmpty {
                         heading("SAVED")
-                        ForEach(saved) { savedRow($0) }
+                        ForEach(saved) { savedRow($0).transition(rowTransition) }
                     }
                     if manager.records.isEmpty {
                         Text("Nothing here yet.\nTap + to add a download.")
@@ -50,6 +57,8 @@ struct HomeView: View {
                 }
                 .padding(.horizontal, 22)
                 .padding(.vertical, 12)
+                .animation(reduceMotion ? nil : .spring(response: 0.4, dampingFraction: 0.85),
+                           value: active.map(\.id) + saved.map(\.id))
             }
             Button { showingAdd = true } label: {
                 Image(systemName: "plus")
@@ -58,6 +67,7 @@ struct HomeView: View {
                     .frame(width: 64, height: 64)
                     .background(accent, in: Circle())
             }
+            .buttonStyle(PressStyle())
             .accessibilityLabel("Add download")
             .padding(.vertical, 10)
         }
@@ -117,6 +127,7 @@ struct HomeView: View {
 
     private func circleIcon(_ name: String) -> some View {
         Image(systemName: name)
+            .contentTransition(.symbolEffect(.replace))
             .foregroundStyle(accent)
             .frame(width: 42, height: 42)
             .background(accent.opacity(0.14), in: Circle())
@@ -132,6 +143,7 @@ struct HomeView: View {
                 Text(record.filename).font(.subheadline.weight(.semibold))
                     .lineLimit(1).truncationMode(.middle)
                 ProgressView(value: record.progress ?? 0).tint(accent)
+                    .animation(.easeOut(duration: 0.3), value: record.progress)
                 Text(status(record)).font(.caption).foregroundStyle(.secondary)
             }
             Button { toggle(record) } label: { circleIcon(toggleIcon(record.state)) }
@@ -223,6 +235,8 @@ private struct AddSheet: View {
     @Environment(\.gimmeAccent) private var accent
     @State private var text = ""
     @State private var importing = false
+    @State private var shown = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @FocusState private var focused: Bool
 
     var body: some View {
@@ -247,20 +261,21 @@ private struct AddSheet: View {
             .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 18))
 
             HStack {
-                icon("link", "Download link") { text.isEmpty ? (focused = true) : submit(text) }
+                icon(delay: 0.00, "link", "Download link") { text.isEmpty ? (focused = true) : submit(text) }
                 Spacer()
-                icon("terminal", "Download from copied cURL") { submit(UIPasteboard.general.string ?? "") }
+                icon(delay: 0.04, "terminal", "Download from copied cURL") { submit(UIPasteboard.general.string ?? "") }
                 Spacer()
-                icon("chevron.left.forwardslash.chevron.right", "Download from copied command") {
+                icon(delay: 0.08, "chevron.left.forwardslash.chevron.right", "Download from copied command") {
                     submit(UIPasteboard.general.string ?? "")
                 }
                 Spacer()
-                icon("safari", "Browser", onBrowse)
+                icon(delay: 0.12, "safari", "Browser", onBrowse)
                 Spacer()
-                icon("doc.text", "Import a list") { importing = true }
+                icon(delay: 0.16, "doc.text", "Import a list") { importing = true }
             }
         }
         .padding(22)
+        .onAppear { shown = true }
         .fileImporter(isPresented: $importing, allowedContentTypes: [.plainText]) { result in
             guard let url = try? result.get() else { return }
             let access = url.startAccessingSecurityScopedResource()
@@ -274,7 +289,7 @@ private struct AddSheet: View {
         if trimmed.isEmpty { focused = true } else { onSubmit(trimmed) }
     }
 
-    private func icon(_ name: String, _ label: String, _ action: @escaping () -> Void) -> some View {
+    private func icon(delay: Double, _ name: String, _ label: String, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: name)
                 .font(.system(size: 20))
@@ -282,6 +297,19 @@ private struct AddSheet: View {
                 .frame(width: 54, height: 54)
                 .background(accent.opacity(0.14), in: Circle())
         }
+        .buttonStyle(PressStyle())
         .accessibilityLabel(label)
+        .scaleEffect(shown ? 1 : 0.5)
+        .opacity(shown ? 1 : 0)
+        .animation(reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 0.7).delay(delay), value: shown)
+    }
+}
+
+/// Buttons shrink slightly while held.
+struct PressStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.9 : 1)
+            .animation(.spring(response: 0.25, dampingFraction: 0.6), value: configuration.isPressed)
     }
 }

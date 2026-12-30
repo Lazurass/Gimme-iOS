@@ -8,6 +8,7 @@ struct SetupView: View {
     @Environment(\.gimmeAccent) private var accent
     @EnvironmentObject private var manager: DownloadManager
     @State private var showingSetup = false
+    @State private var appeared = false
     @State private var showingFolderPicker = false
     @State private var notificationStatus = "Allow"
     @State private var folderError = false
@@ -17,19 +18,34 @@ struct SetupView: View {
             Color.black.ignoresSafeArea()
             VStack(spacing: 16) {
                 Spacer()
-                if showingSetup { setup } else { welcome }
+                if showingSetup {
+                    setup.transition(.move(edge: .trailing).combined(with: .opacity))
+                } else {
+                    welcome
+                        .opacity(appeared ? 1 : 0)
+                        .offset(y: appeared ? 0 : 20)
+                        .transition(.move(edge: .leading).combined(with: .opacity))
+                }
                 Spacer()
                 Button {
-                    if showingSetup { onDone() } else { showingSetup = true }
+                    if showingSetup {
+                        onDone()
+                    } else {
+                        withAnimation(.spring(response: 0.45, dampingFraction: 0.85)) { showingSetup = true }
+                    }
                 } label: {
                     Text(showingSetup ? "Done" : "Get started")
                         .font(.headline)
                         .frame(maxWidth: .infinity, minHeight: 54)
                         .background(accent, in: Capsule())
                 }
+                .buttonStyle(PressStyle())
             }
             .foregroundStyle(.white)
             .padding(24)
+        }
+        .onAppear {
+            withAnimation(.easeOut(duration: 0.6)) { appeared = true }
         }
         .sheet(isPresented: $showingFolderPicker) {
             FolderPicker { url in
