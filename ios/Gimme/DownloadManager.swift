@@ -26,7 +26,7 @@ final class DownloadManager: NSObject, ObservableObject {
     }
     @Published var maxSimultaneous: Int {
         didSet {
-            UserDefaults.standard.set(maxSimultaneous, forKey: "maxSimultaneous")
+            UserDefaults.standard.set(maxSimultaneous, forKey: "maxSimultaneousV2")
             startNextIfNeeded()
         }
     }
@@ -122,7 +122,7 @@ final class DownloadManager: NSObject, ObservableObject {
     override init() {
         let defaults = UserDefaults.standard
         allowCellular = defaults.object(forKey: "allowCellular") as? Bool ?? true
-        let storedMax = defaults.object(forKey: "maxSimultaneous") as? Int ?? 2
+        let storedMax = defaults.object(forKey: "maxSimultaneousV2") as? Int ?? 2
         maxSimultaneous = min(5, max(1, storedMax))
         notificationsEnabled = defaults.object(forKey: "notificationsEnabled") as? Bool ?? true
         customFolderName = defaults.string(forKey: "gimmeDownloadFolderName")
