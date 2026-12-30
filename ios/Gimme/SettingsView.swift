@@ -14,6 +14,7 @@ struct SettingsView: View {
     @AppStorage("gimmeThreads") private var threads = 4
     @State private var showingFolderPicker = false
     @State private var showingWifiTransfer = false
+    @State private var showingThemes = false
     @AppStorage("gimmeScheduleEnabled") private var scheduleEnabled = false
     @AppStorage("gimmeScheduleStart") private var scheduleStart = 0
     @AppStorage("gimmeScheduleEnd") private var scheduleEnd = 7 * 60
@@ -130,13 +131,32 @@ struct SettingsView: View {
                         Text("System").tag("system")
                     }
                     .pickerStyle(.segmented)
-                    Picker("Style", selection: $appearanceRaw) {
-                        ForEach(GimmeAppearance.allCases) { option in
-                            Text(option.label).tag(option.rawValue)
+                    Button { showingThemes = true } label: {
+                        HStack { Label("Themes", systemImage: "paintpalette.fill"); Spacer(); Text(GimmeAppearance(rawValue: appearanceRaw)?.label ?? "Void").foregroundStyle(.secondary); Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary) }
+                    }
+                    .sheet(isPresented: $showingThemes) {
+                        NavigationStack {
+                            ScrollView {
+                                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 14) {
+                                    ForEach(GimmeAppearance.allCases) { option in
+                                        Button { appearanceRaw = option.rawValue; showingThemes = false } label: {
+                                            VStack(alignment: .leading, spacing: 8) {
+                                                ZStack(alignment: .bottomLeading) {
+                                                    RoundedRectangle(cornerRadius: option.theme?.radius ?? 16).fill(option.theme?.background ?? Color.black).frame(height: 92)
+                                                    VStack(alignment: .leading, spacing: 5) {
+                                                        Capsule().fill(option.theme?.accent ?? accent).frame(width: 54, height: 7)
+                                                        Capsule().fill((option.theme?.accent ?? accent).opacity(0.35)).frame(width: 82, height: 7)
+                                                        HStack(spacing: 5) { ForEach(0..<4, id: \.self) { _ in Circle().fill(option.theme?.accent ?? accent).frame(width: 12, height: 12) } }
+                                                    }.padding(12)
+                                                }
+                                                HStack { Text(option.label).font(.subheadline.weight(.semibold)); Spacer(); if appearanceRaw == option.rawValue { Image(systemName: "checkmark.circle.fill").foregroundStyle(accent) } }
+                                            }.padding(10).background(option.theme?.card ?? Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: option.theme?.radius ?? 16))
+                                        }.buttonStyle(.plain)
+                                    }
+                                }.padding()
+                            }.navigationTitle("Themes")
                         }
                     }
-                    .pickerStyle(.inline)
-                    .labelsHidden()
                 } header: {
                     Text("Appearance")
                 } footer: {

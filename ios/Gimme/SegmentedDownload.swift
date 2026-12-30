@@ -28,7 +28,6 @@ final class SegmentedProbe: NSObject, URLSessionDataDelegate {
         }
         self.completion = completion
         var request = URLRequest(url: url)
-        request.networkServiceType = .responsiveData
         request.cachePolicy = .reloadIgnoringLocalCacheData
         request.allowsCellularAccess = allowCellular
         request.setValue("bytes=0-0", forHTTPHeaderField: "Range")
@@ -186,10 +185,9 @@ final class SegmentedDownload: NSObject, URLSessionDataDelegate {
             }
             let config = URLSessionConfiguration.default
             config.httpMaximumConnectionsPerHost = self.state.connections
-            config.timeoutIntervalForRequest = 60
+            config.timeoutIntervalForRequest = 30
             config.waitsForConnectivity = true
             config.requestCachePolicy = .reloadIgnoringLocalCacheData
-            config.multipathServiceType = .aggregate
             self.session = URLSession(configuration: config, delegate: self,
                                       delegateQueue: self.queue)
             for index in self.state.segments.indices
@@ -232,7 +230,6 @@ final class SegmentedDownload: NSObject, URLSessionDataDelegate {
         let segment = state.segments[index]
         guard !segment.isComplete else { return }
         var request = URLRequest(url: url)
-        request.networkServiceType = .responsiveData
         request.cachePolicy = .reloadIgnoringLocalCacheData
         request.allowsCellularAccess = allowCellular
         request.setValue("bytes=\(segment.nextOffset)-\(segment.end)",
