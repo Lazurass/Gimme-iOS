@@ -56,106 +56,48 @@ struct ContentView: View {
     private var manager: DownloadManager { DownloadManager.shared }
     private var torrents: TorrentManager { TorrentManager.shared }
     @StateObject private var browser = BrowserModel()
-    @State private var selectedTab: AppTab = .browser
+    @State private var selectedTab: AppTab = .downloads
+    @State private var showAllDownloads = false
+    @AppStorage("gimmeDidSetup") private var didSetup = false
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage("gimmeClipboardWatcher") private var clipboardWatcher = true
-    @AppStorage("gimmeAppearanceV2") private var appearanceRaw = "void"
-    @AppStorage("gimmeTabPositionV2") private var tabPositionRaw = GimmeTabPosition.left.rawValue
     @State private var clipboardLink: String?
     @StateObject private var social = SocialCoordinator()
     @StateObject private var store = StoreManager()
     @State private var pendingDuplicate: (url: URL, headers: [String: String], name: String)?
-    @State private var keyboardVisible = false
     @State private var showSplash = true
     @State private var splashScale: CGFloat = 0.7
     @State private var splashOpacity = 0.0
     @Environment(\.gimmeAccent) private var accent
 
     var body: some View {
-        // The tab bar is IN LAYOUT (VStack), not a safeAreaInset
-        // overlay: safeAreaInset does not propagate into each tab's
-        // NavigationStack, so the bar rendered on top of the Browser
-        // bottom toolbar/Download button and the Downloads search
-        // field. In layout, every tab's frame ends above the bar —
-        // browser toolbar, searchable fields, lists, and bottom
-        // toolbars all clear it by construction.
         ZStack {
             GimmeBackground()
             Group {
-              if appearanceRaw == "minimalist" {
-                VStack(spacing: 0) {
-                    HStack {
-                        Image("GimmeLogo").resizable().scaledToFit().frame(width: 28, height: 28).clipShape(RoundedRectangle(cornerRadius: 7))
-                        Text("Gimme").font(.headline)
-                        Spacer()
-                        Button { selectedTab = .library } label: { Image(systemName: "folder").frame(width: 40, height: 40).background(Color.white.opacity(0.08), in: Circle()) }
-                        Menu {
-                            ForEach(AppTab.allCases, id: \.self) { tab in Button(tab.label, systemImage: tab.icon) { selectedTab = tab } }
-                        } label: { Image(systemName: "ellipsis").frame(width: 40, height: 40).background(Color.white.opacity(0.08), in: Circle()) }
-                    }.padding(.horizontal, 16).padding(.vertical, 8).foregroundStyle(.white)
-                    tabContent
-                }
-              } else if tabPosition == .left || tabPosition == .right {
-                HStack(spacing: 0) {
-                    if tabPosition == .left && !keyboardVisible { GimmeTabBar(selectedTab: $selectedTab, vertical: true) }
-                    tabContent
-                    if tabPosition == .right && !keyboardVisible { GimmeTabBar(selectedTab: $selectedTab, vertical: true) }
-                }
-              } else {
-                VStack(spacing: 0) {
-                    if tabPosition == .top && !keyboardVisible { GimmeTabBar(selectedTab: $selectedTab, vertical: false) }
-                    tabContent
-                    if tabPosition == .bottom && !keyboardVisible { GimmeTabBar(selectedTab: $selectedTab, vertical: false) }
-                }
-              }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            if false {
-                // Only the selected tab is in the hierarchy. Keeping
-                // all visited tabs alive meant Downloads/Library/
-                // Store/Settings bodies re-rendered on every progress
-                // publish even while hidden, and resume repainted six
-                // glass-heavy hierarchies. The WKWebView itself lives
-                // in BrowserModel, so the page survives tab switches
-                // without keeping BrowserView mounted.
-                Group {
-                    switch selectedTab {
-                    case .browser:
-                        BrowserView(model: browser)
-                    case .downloads:
-                        DownloadsView()
-                    case .library:
-                        LibraryView()
-                    case .store:
-                        StoreView(store: store) { selectedTab = .downloads }
-                    case .torrent:
-                        TorrentView()
-                    case .settings:
-                        SettingsView(browser: browser)
+                if selectedTab == .downloads && !showAllDownloads {
+                    HomeView(
+                        onOpenTab: { selectedTab = $0 },
+                        onShowAll: { showAllDownloads = true },
+                        onSubmit: handleInput)
+                        .environmentObject(manager)
+                } else {
+                    VStack(spacing: 0) {
+                        HStack {
+                            Button {
+                                showAllDownloads = false
+                                selectedTab = .downloads
+                            } label: {
+                                Label("Home", systemImage: "chevron.left").font(.headline)
+                            }
+                            Spacer()
+                        }
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 8)
+                        tabContent
                     }
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-        }
-        // No animation/transition on the bar: animating it in/out
-        // relayouts the whole tab on every keyboard toggle and could
-        // leave it stuck mid-transition. didHide + tab/scene
-        // resets cover the cases where willHide never fires (web-view
-        // keyboard, tab switch with keyboard up, LiveContainer).
-        .onReceive(NotificationCenter.default.publisher(
-            for: UIResponder.keyboardWillShowNotification)) { _ in
-            keyboardVisible = true
-        }
-        .onReceive(NotificationCenter.default.publisher(
-            for: UIResponder.keyboardWillHideNotification)) { _ in
-            keyboardVisible = false
-        }
-        .onReceive(NotificationCenter.default.publisher(
-            for: UIResponder.keyboardDidHideNotification)) { _ in
-            keyboardVisible = false
-        }
-        .onChange(of: selectedTab) { _, _ in
-            keyboardVisible = false
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .environmentObject(social)
         .sheet(item: $social.result) { result in
@@ -172,7 +114,7 @@ struct ContentView: View {
             Text(social.errorMessage ?? "")
         }
         .overlay {
-            if showSplash {
+            if showSplash && didSetup {
                 ZStack {
                     Color.black.ignoresSafeArea()
                     RadialGradient(colors: [accent.opacity(0.45), .clear],
@@ -185,7 +127,7 @@ struct ContentView: View {
                             .shadow(color: accent.opacity(0.8), radius: 34)
                         Text("GIMME").font(.system(size: 40, weight: .black, design: .rounded))
                             .foregroundStyle(.white).tracking(6)
-                        Text("downloads, but pretty").font(.subheadline)
+                        Text("Catch it. Keep it.").font(.subheadline)
                             .foregroundStyle(.white.opacity(0.6))
                     }
                     .scaleEffect(splashScale).opacity(splashOpacity)
@@ -201,6 +143,12 @@ struct ContentView: View {
                 }
                 .padding(24)
                 .gimmeGlass(cornerRadius: 24)
+            }
+        }
+        .overlay {
+            if !didSetup {
+                SetupView { didSetup = true; showSplash = false }
+                    .environmentObject(manager)
             }
         }
         .onAppear {
@@ -233,12 +181,11 @@ struct ContentView: View {
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
-                keyboardVisible = false
                 // Defer well past the resume frame: reading the
                 // pasteboard can stall (and pops the system paste
                 // banner). Resume must paint first; nothing else runs.
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
-                    guard UIApplication.shared.applicationState == .active
+                    guard didSetup, UIApplication.shared.applicationState == .active
                     else { return }
                     checkClipboard()
                 }
@@ -290,9 +237,6 @@ struct ContentView: View {
     }
 
 
-    private var tabPosition: GimmeTabPosition {
-        GimmeTabPosition(rawValue: tabPositionRaw) ?? .left
-    }
     @ViewBuilder private var tabContent: some View {
         Group {
             switch selectedTab {
@@ -345,6 +289,32 @@ struct ContentView: View {
         }
     }
 
+    /// Text from the add sheet: one link, a magnet, or a command/list.
+    private func handleInput(_ text: String) {
+        let lower = text.lowercased()
+        if lower.hasPrefix("magnet:") {
+            downloadClipboardLink(text)
+            return
+        }
+        let separators = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "'\""))
+        let links = text.components(separatedBy: separators).filter {
+            $0.lowercased().hasPrefix("http://") || $0.lowercased().hasPrefix("https://")
+        }
+        if links.count > 1 {
+            for link in links {
+                if let url = URL(string: link) {
+                    _ = manager.addDownload(url: url, allowDuplicate: true)
+                }
+            }
+        } else if let link = links.first {
+            downloadClipboardLink(link)
+        } else if !text.contains(" "), text.contains("."), URL(string: "https://" + text)?.host != nil {
+            downloadClipboardLink("https://" + text)
+        } else {
+            social.errorMessage = "No link found in that."
+        }
+    }
+
     /// gimme://download?url=<percent-encoded direct link>
     /// gimme://torrent?magnet=<percent-encoded magnet link>
     private func handleIncoming(_ url: URL) {
@@ -385,87 +355,6 @@ extension ContentView {
                                suggestedName: name, allowDuplicate: true,
                                isSocial: true) {
             selectedTab = .downloads
-        }
-    }
-}
-
-/// Custom Liquid Glass icon-only tab bar: all six tabs always visible
-/// (stock TabView hides tabs 5-6 behind "More" on iPhone). Isolated in
-/// its own view so badge updates don't re-render the tab content.
-private struct GimmeTabBar: View {
-    @Binding var selectedTab: AppTab
-    var vertical = false
-    @EnvironmentObject private var manager: DownloadManager
-    @EnvironmentObject private var torrents: TorrentManager
-    @Environment(\.gimmeAccent) private var accent
-    @Environment(\.gimmeAppearance) private var appearance
-
-    var body: some View {
-        Group {
-          if vertical { VStack(spacing: 2) { buttons } } else { HStack(spacing: 2) { buttons } }
-        }
-        .padding(.horizontal, vertical ? 5 : 8)
-        .padding(.vertical, vertical ? 8 : 5)
-        .background(appearance.theme?.card ?? (appearance.colorScheme == .light ? Color.white : Color(red: 0.05, green: 0.04, blue: 0.09)), in: RoundedRectangle(cornerRadius: appearance.theme?.radius ?? 28))
-        .overlay { RoundedRectangle(cornerRadius: appearance.theme?.radius ?? 28).stroke(appearance.theme?.border ?? accent.opacity(0.45), lineWidth: 1).allowsHitTesting(false) }
-        .shadow(color: accent.opacity(0.35), radius: 16, y: 4)
-        .padding(.horizontal, vertical ? 6 : 14)
-        .padding(.vertical, vertical ? 14 : 4)
-    }
-    @ViewBuilder private var buttons: some View {
-            ForEach(AppTab.allCases, id: \.self) { tab in
-                Button {
-                    if selectedTab != tab {
-                        selectedTab = tab
-                    }
-                } label: {
-                    Image(systemName: tab.icon)
-                        .font(.system(size: 21, weight: .semibold))
-                        .foregroundStyle(selectedTab == tab ? Color.white : Color.primary.opacity(0.75))
-                        .frame(width: vertical ? 50 : nil)
-                        .frame(maxWidth: vertical ? nil : .infinity)
-                        .frame(height: 50)
-                        .background {
-                            if selectedTab == tab {
-                                Capsule()
-                                    .fill(LinearGradient(
-                                        colors: [accent, accent.opacity(0.75)],
-                                        startPoint: .top, endPoint: .bottom))
-                                    .overlay {
-                                        Capsule()
-                                            .stroke(.white.opacity(0.45), lineWidth: 1)
-                                            .allowsHitTesting(false)
-                                    }
-                                    .padding(.horizontal, 2)
-                                    .padding(.vertical, 3)
-                            }
-                        }
-                        .overlay(alignment: .topTrailing) {
-                            let count = badgeCount(for: tab)
-                            if count > 0 {
-                                Text(count > 99 ? "99+" : "\(count)")
-                                    .font(.system(size: 11, weight: .bold))
-                                    .foregroundStyle(.white)
-                                    .padding(.horizontal, 5)
-                                    .padding(.vertical, 1)
-                                    .background(Color.red, in: Capsule())
-                                    .offset(x: -8, y: 2)
-                                    .allowsHitTesting(false)
-                            }
-                        }
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(tab.label)
-                .accessibilityAddTraits(selectedTab == tab ? [.isSelected] : [])
-            }
-    }
-
-    private func badgeCount(for tab: AppTab) -> Int {
-        switch tab {
-        case .downloads: return manager.activeCount
-        case .torrent: return torrents.records.filter { $0.state.isActive }.count
-        default: return 0
         }
     }
 }

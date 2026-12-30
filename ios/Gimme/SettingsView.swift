@@ -9,7 +9,6 @@ struct SettingsView: View {
     @AppStorage("gimmeAppearanceV2") private var appearanceRaw = GimmeAppearance.void.rawValue
     @AppStorage("gimmeAppColor") private var appColorRaw = GimmeAppColor.purple.rawValue
     @AppStorage("gimmeColorScheme") private var colorSchemeRaw = "system"
-    @AppStorage("gimmeTabPositionV2") private var tabPositionRaw = GimmeTabPosition.left.rawValue
     @StateObject private var keepAlive = KeepAliveManager.shared
     @AppStorage("gimmeThreads") private var threads = 4
     @State private var showingFolderPicker = false
@@ -110,19 +109,6 @@ struct SettingsView: View {
                     .padding(18).background(LinearGradient(colors:[accent.opacity(0.45),Color.black],startPoint:.topLeading,endPoint:.bottomTrailing)).clipShape(RoundedRectangle(cornerRadius:24))
                 } header: {
                     Text("App Color")
-                }
-
-                Section {
-                    Picker("Tab bar", selection: $tabPositionRaw) {
-                        ForEach(GimmeTabPosition.allCases) { pos in
-                            Text(pos.label).tag(pos.rawValue)
-                        }
-                    }
-                    .pickerStyle(.segmented)
-                } header: {
-                    Text("Tab Bar Position")
-                } footer: {
-                    Text("Bottom, top, left, or right. Always in layout — never overlays anything.")
                 }
 
                 Section {
@@ -433,7 +419,7 @@ struct SettingsView: View {
 
 /// UIDocumentPickerViewController for choosing the download folder.
 /// The picked URL is security-scoped; DownloadManager stores a bookmark.
-private struct FolderPicker: UIViewControllerRepresentable {
+struct FolderPicker: UIViewControllerRepresentable {
     let onPick: (URL) -> Void
     @Environment(\.dismiss) private var dismiss
 
