@@ -1138,6 +1138,10 @@ private struct DownloadRow: View, Equatable {
             }
             let speedText = Format.speed(speed)
             if !speedText.isEmpty { parts.append(speedText) }
+            if speed > 0, record.totalBytes > record.bytesDownloaded {
+                let secs = Int(Double(record.totalBytes - record.bytesDownloaded) / speed)
+                parts.append(secs >= 3600 ? "~\(secs/3600)h \((secs%3600)/60)m left" : (secs >= 60 ? "~\(secs/60)m \(secs%60)s left" : "~\(secs)s left"))
+            }
             return parts.joined(separator: " · ")
         case .queued:
             return "Queued"
