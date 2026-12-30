@@ -54,7 +54,13 @@ struct GimmeApp: App {
     /// Style picker = surface style; segmented control = color scheme.
     /// Dark/Light styles force their scheme; Liquid Glass/Purple follow
     /// the segmented choice (System = follow iOS).
-    private var effectiveColorScheme: ColorScheme? { appearance.colorScheme }
+    private var effectiveColorScheme: ColorScheme? {
+        switch colorSchemeRaw {
+        case "light": return .light
+        case "dark": return .dark
+        default: return nil
+        }
+    }
 
     var body: some Scene {
         WindowGroup {
