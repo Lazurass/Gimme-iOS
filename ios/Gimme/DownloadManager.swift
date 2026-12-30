@@ -1142,6 +1142,30 @@ final class DownloadManager: NSObject, ObservableObject {
         }
     }
 
+
+    func applyConnectionsLive() {
+        let n = segmentedConnectionsSetting
+        for (id, engine) in Array(segmentedEngines) {
+            guard let record = records.first(where: { $0.id == id }), let old = record.segmentState, old.connections != n else { continue }
+            engine.stop(reportProgress: false); segmentedEngines[id] = nil
+            var segs: [DownloadSegment] = []; var remaining: [(Int64,Int64)] = []
+            for seg in old.segments {
+                if seg.downloaded > 0 { segs.append(DownloadSegment(start: seg.start, end: seg.start + seg.downloaded - 1, downloaded: seg.downloaded)) }
+                if !seg.isComplete { remaining.append((seg.nextOffset, seg.end)) }
+            }
+            let totalRemaining = remaining.reduce(Int64(0)) { $0 + ($1.1 - $1.0 + 1) }
+            var chunks: [DownloadSegment] = []
+            if totalRemaining > 0 {
+                let chunkSize = max(Int64(1), totalRemaining / Int64(max(1,n)))
+                for (a,b) in remaining { var cur = a; while cur <= b { let e = min(b, cur + chunkSize - 1); chunks.append(DownloadSegment(start: cur, end: e, downloaded: 0)); cur = e + 1 } }
+            }
+            var state = old; state.connections = n; state.segments = segs + chunks
+            update(id) { $0.segmentState = state }
+            if let fresh = records.first(where: { $0.id == id }) { _ = beginSegmented(record: fresh, state: state) }
+        }
+        save()
+    }
+
     private func beginSegmented(record: DownloadRecord, state: SegmentedState) -> Bool {
         // Guard against corrupt persisted state (negative/huge totals trap
         // on UInt64 conversion in the engine; empty segments fake-complete).

@@ -55,6 +55,7 @@ struct SettingsView: View {
             Form {
                 Section("Minimalist") {
                     Picker("Speed profile", selection: $speedProfile) { ForEach(["Data Saver","Standard","Boost"], id: \.self) { Text($0) } }
+                        .onChange(of: threads) { _, _ in manager.applyConnectionsLive() }
                         .onChange(of: speedProfile) { _, v in threads = v == "Boost" ? 16 : (v == "Data Saver" ? 4 : 8) }
                     Toggle("Keep screen on while downloading", isOn: $keepScreenOn)
                         .onChange(of: keepScreenOn) { _, v in UIApplication.shared.isIdleTimerDisabled = v }
