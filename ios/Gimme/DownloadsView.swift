@@ -85,9 +85,12 @@ struct DownloadsView: View {
             List(selection: $selection) {
                 if appearanceRaw == "minimalist" { headerRow(minimalistHero) }
                 headerRow(pasteBar)
-                if appearanceRaw == "minimalist" { headerRow(worksWith) } else { headerRow(ringHeader(stats)) }
+                if appearanceRaw == "minimalist" { headerRow(worksWith) }
+                else if ["void","lavenderHaze","obsidian","dark","purple"].contains(appearanceRaw) { headerRow(ringHeader(stats)) }
+                else if ["paper","tidal"].contains(appearanceRaw) { headerRow(Text("Your downloads, calmly.").font(.title2.weight(.semibold)).frame(maxWidth: .infinity, alignment: .leading)) }
+                else if ["graphite","signal"].contains(appearanceRaw) { headerRow(compactStatsRow(stats)) }
                 headerRow(EmptyView())
-                if appearanceRaw != "minimalist" { headerRow(compactStatsRow(stats)) }
+                if appearanceRaw != "minimalist" && !["graphite","signal"].contains(appearanceRaw) { headerRow(compactStatsRow(stats)) }
                 headerRow(transfersHeader)
                 headerRow(filterChips(counts))
 
