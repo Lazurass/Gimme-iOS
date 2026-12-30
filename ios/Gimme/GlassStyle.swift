@@ -214,12 +214,12 @@ private struct GimmeCardModifier<S: Shape>: ViewModifier {
                 // Specular top edge: the highlight that makes a surface
                 // read as glass, without a per-row blur pass.
                 shape.stroke(
-                    LinearGradient(
+                    appearance.theme.map { AnyShapeStyle($0.border) } ?? AnyShapeStyle(LinearGradient(
                         colors: [.white.opacity(appearance.glassEnabled ? 0.42 : 0.14),
                                  .white.opacity(0.05),
                                  .white.opacity(appearance.glassEnabled ? 0.18 : 0.06)],
                         startPoint: .topLeading,
-                        endPoint: .bottomTrailing),
+                        endPoint: .bottomTrailing)),
                     lineWidth: 1)
                 .allowsHitTesting(false)
             }
@@ -355,4 +355,30 @@ enum GimmeTabPosition: String, CaseIterable, Identifiable {
     case bottom, top, left, right
     var id: String { rawValue }
     var label: String { rawValue.capitalized }
+}
+
+struct GimmeThemedProgress: View {
+    let value: Double
+    @Environment(\.gimmeAppearance) private var appearance
+    @Environment(\.gimmeAccent) private var accent
+    var body: some View {
+        let v = min(1, max(0, value))
+        switch appearance {
+        case .terminal:
+            HStack(spacing: 2) { ForEach(0..<20, id: \.self) { i in RoundedRectangle(cornerRadius: 1).fill(Double(i)/20 < v ? accent : accent.opacity(0.18)).frame(height: 8) } }
+        case .lavenderHaze:
+            HStack(spacing: 8) { ZStack { Circle().stroke(accent.opacity(0.2), lineWidth: 4); Circle().trim(from: 0, to: v).stroke(accent, style: StrokeStyle(lineWidth: 4, lineCap: .round)).rotationEffect(.degrees(-90)) }.frame(width: 26, height: 26); Text("\(Int(v*100))%").font(.caption.monospacedDigit()) }
+        case .blueprint:
+            VStack(spacing: 2) { bar(h: 6); HStack { ForEach([0,25,50,75,100], id: \.self) { Text("\($0)").font(.system(size: 8, design: .monospaced)).foregroundStyle(.secondary); if $0 < 100 { Spacer() } } } }
+        case .paper, .tidal, .graphite, .signal:
+            bar(h: 10)
+        case .obsidian, .mono, .void:
+            bar(h: 3)
+        default:
+            bar(h: 6)
+        }
+    }
+    private func bar(h: CGFloat) -> some View {
+        GeometryReader { g in ZStack(alignment: .leading) { Capsule().fill(accent.opacity(0.18)); Capsule().fill(accent).frame(width: g.size.width * min(1,max(0,value))) } }.frame(height: h)
+    }
 }

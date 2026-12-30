@@ -1078,8 +1078,7 @@ private struct DownloadRow: View, Equatable {
                 statusLine
                 if record.state == .downloading || record.state == .queued || record.state == .paused || record.state == .scheduled {
                     if let progress = record.progress {
-                        ProgressView(value: progress)
-                            .tint(accent)
+                        GimmeThemedProgress(value: progress)
                     } else if record.state == .downloading {
                         ProgressView()
                             .controlSize(.small)
