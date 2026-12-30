@@ -48,13 +48,13 @@ struct GimmeApp: App {
     }
 
     private var accent: Color {
-        return (GimmeAppColor(rawValue: appColorRaw) ?? .purple).color
+        appearance.theme?.accent ?? (GimmeAppColor(rawValue: appColorRaw) ?? .purple).color
     }
 
     /// Style picker = surface style; segmented control = color scheme.
     /// Dark/Light styles force their scheme; Liquid Glass/Purple follow
     /// the segmented choice (System = follow iOS).
-    private var effectiveColorScheme: ColorScheme? { .dark }
+    private var effectiveColorScheme: ColorScheme? { appearance.colorScheme }
 
     var body: some Scene {
         WindowGroup {

@@ -13,6 +13,16 @@ enum GimmeAppearance: String, CaseIterable, Identifiable {
     case light
     case purple
     case minimalist
+    case void
+    case terminal
+    case paper
+    case graphite
+    case lavenderHaze
+    case blueprint
+    case obsidian
+    case signal
+    case mono
+    case tidal
 
     var id: String { rawValue }
 
@@ -23,16 +33,44 @@ enum GimmeAppearance: String, CaseIterable, Identifiable {
         case .light: return "Light"
         case .purple: return "Purple"
         case .minimalist: return "Minimalist"
+        case .void: return "Void"
+        case .terminal: return "Terminal"
+        case .paper: return "Paper"
+        case .graphite: return "Graphite"
+        case .lavenderHaze: return "Lavender Haze"
+        case .blueprint: return "Blueprint"
+        case .obsidian: return "Obsidian"
+        case .signal: return "Signal"
+        case .mono: return "Mono"
+        case .tidal: return "Tidal"
         }
     }
 
     var colorScheme: ColorScheme {
-        self == .light ? .light : .dark
+        (self == .light || self == .paper || self == .tidal) ? .light : .dark
     }
 
     /// Real/frosted glass surfaces only in Liquid Glass mode; the other
     /// modes use solid surfaces.
     var glassEnabled: Bool { self == .liquidGlass }
+}
+
+
+struct GimmeThemeStyle { let background,backgroundSecondary,accent,card,border: Color; let radius: CGFloat }
+extension Color { init(hex: UInt) { self.init(red: Double((hex>>16)&255)/255, green: Double((hex>>8)&255)/255, blue: Double(hex&255)/255) } }
+extension GimmeAppearance {
+    var theme: GimmeThemeStyle? { switch self {
+    case .void: return .init(background: Color(hex: 0x08080B), backgroundSecondary: Color(hex: 0x130D1B), accent: Color(hex: 0xA970FF), card: Color(hex: 0x111116), border: Color(hex: 0x25232C), radius: 14)
+    case .terminal: return .init(background: Color(hex: 0x090D0F), backgroundSecondary: Color(hex: 0x101918), accent: Color(hex: 0x8CE6C3), card: Color(hex: 0x11191B), border: Color(hex: 0x243432), radius: 8)
+    case .paper: return .init(background: Color(hex: 0xF3F0EA), backgroundSecondary: Color(hex: 0xEAE5DC), accent: Color(hex: 0x7050B8), card: Color(hex: 0xFFFFFF), border: Color(hex: 0xE5E0D7), radius: 16)
+    case .graphite: return .init(background: Color(hex: 0x17181B), backgroundSecondary: Color(hex: 0x1C1D21), accent: Color(hex: 0xFFAD66), card: Color(hex: 0x222429), border: Color(hex: 0x34363C), radius: 12)
+    case .lavenderHaze: return .init(background: Color(hex: 0x100E17), backgroundSecondary: Color(hex: 0x1C1427), accent: Color(hex: 0xC5A4FF), card: Color(hex: 0x1A1722), border: Color(hex: 0x30263C), radius: 18)
+    case .blueprint: return .init(background: Color(hex: 0x091321), backgroundSecondary: Color(hex: 0x101F32), accent: Color(hex: 0x65C9FF), card: Color(hex: 0x101E30), border: Color(hex: 0x203A54), radius: 10)
+    case .obsidian: return .init(background: Color(hex: 0x0C0B0D), backgroundSecondary: Color(hex: 0x151116), accent: Color(hex: 0xC49BDA), card: Color(hex: 0x161417), border: Color(hex: 0x2A252C), radius: 20)
+    case .signal: return .init(background: Color(hex: 0x0A0D0B), backgroundSecondary: Color(hex: 0x111A12), accent: Color(hex: 0xB6F36B), card: Color(hex: 0x121813), border: Color(hex: 0x27342A), radius: 12)
+    case .mono: return .init(background: Color(hex: 0x101010), backgroundSecondary: Color(hex: 0x181818), accent: Color(hex: 0xF1F1F1), card: Color(hex: 0x191919), border: Color(hex: 0x303030), radius: 6)
+    case .tidal: return .init(background: Color(hex: 0xEDF2F6), backgroundSecondary: Color(hex: 0xE3EBF2), accent: Color(hex: 0x547CE8), card: Color(hex: 0xFFFFFF), border: Color(hex: 0xDCE4ED), radius: 22)
+    default: return nil } }
 }
 
 // MARK: - App color (accent)
@@ -197,6 +235,7 @@ private struct GimmeCardModifier<S: Shape>: ViewModifier {
                 colors: [tint.opacity(0.92), tint.opacity(0.72)],
                 startPoint: .topLeading, endPoint: .bottomTrailing))
         }
+        if let t = appearance.theme { return AnyShapeStyle(t.card) }
         if appearance == .purple {
             return AnyShapeStyle(Color.gimmePurple.opacity(0.16))
         }
@@ -308,6 +347,9 @@ struct GimmeBackground: View {
         case .liquidGlass:
             return [Color.black, Color(red: 0.03, green: 0.02, blue: 0.07)]
         case .dark, .minimalist:
+            return [Color.black, Color.black]
+        default:
+            if let t = appearance.theme { return [t.background, t.backgroundSecondary] }
             return [Color.black, Color.black]
         }
     }
