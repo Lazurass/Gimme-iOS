@@ -1316,6 +1316,12 @@ final class DownloadManager: NSObject, ObservableObject {
         speedSamples[id] = nil
         guard let record = records.first(where: { $0.id == id }),
               record.state == .downloading else { return }
+        // Server ignored Range (HTTP 200 full file): fall back single.
+        if message.contains("HTTP 200") {
+            update(id) { $0.segmentState = nil; $0.bytesDownloaded = 0; $0.errorMessage = nil }
+            if let fresh = records.first(where: { $0.id == id }) { _ = startBackgroundTask(for: fresh) }
+            save(); return
+        }
         update(id) {
             $0.state = .failed
             $0.errorMessage = message
