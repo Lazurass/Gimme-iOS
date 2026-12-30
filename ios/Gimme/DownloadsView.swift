@@ -608,7 +608,7 @@ struct DownloadsView: View {
                  ? "Not enough space for queued downloads"
                  : "Space checked before every download.")
                 .font(.footnote)
-                .foregroundStyle(notEnough ? Color.orange : Color.secondary)
+                .foregroundStyle(notEnough ? Color.red : Color.secondary)
         }
         .padding(18)
         .gimmeGlass(cornerRadius: 28)
@@ -1074,8 +1074,8 @@ private struct DownloadRow: View, Equatable {
                             .font(.caption2.weight(.bold))
                             .padding(.horizontal, 6)
                             .padding(.vertical, 2)
-                            .background(Color.orange.opacity(0.2), in: Capsule())
-                            .foregroundStyle(.orange)
+                            .background(accent.opacity(0.16), in: Capsule())
+                            .foregroundStyle(accent)
                             .fixedSize()
                     }
                 }
