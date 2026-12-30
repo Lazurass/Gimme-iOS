@@ -125,12 +125,6 @@ struct SettingsView: View {
                 }
 
                 Section {
-                    Picker("Color scheme", selection: $colorSchemeRaw) {
-                        Text("Dark").tag("dark")
-                        Text("Light").tag("light")
-                        Text("System").tag("system")
-                    }
-                    .pickerStyle(.segmented)
                     Button { showingThemes = true } label: {
                         HStack { Label("Themes", systemImage: "paintpalette.fill"); Spacer(); Text(GimmeAppearance(rawValue: appearanceRaw)?.label ?? "Void").foregroundStyle(.secondary); Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary) }
                     }
@@ -149,7 +143,7 @@ struct SettingsView: View {
                                                         HStack(spacing: 5) { ForEach(0..<4, id: \.self) { _ in Circle().fill(option.theme?.accent ?? accent).frame(width: 12, height: 12) } }
                                                     }.padding(12)
                                                 }
-                                                HStack { Text(option.label).font(.subheadline.weight(.semibold)); Spacer(); if appearanceRaw == option.rawValue { Image(systemName: "checkmark.circle.fill").foregroundStyle(accent) } }
+                                                HStack { Text(option.label).font(.subheadline.weight(.semibold)).foregroundStyle(option.colorScheme == .light ? Color.black : Color.white); Spacer(); if appearanceRaw == option.rawValue { Image(systemName: "checkmark.circle.fill").foregroundStyle(accent) } }
                                             }.padding(10).background(option.theme?.card ?? Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: option.theme?.radius ?? 16))
                                         }.buttonStyle(.plain)
                                     }
@@ -160,7 +154,7 @@ struct SettingsView: View {
                 } header: {
                     Text("Appearance")
                 } footer: {
-                    Text("Style picks the surfaces: Liquid Glass (real Liquid Glass on iOS 26, frosted fallback before that), Dark, Light, or Purple solid surfaces. Dark/Light styles force their color scheme; Liquid Glass and Purple follow the Dark/Light/System choice above.")
+                    Text("Pick a theme. Light themes are Paper, Tidal and Light.")
                 }
 
                 Section {

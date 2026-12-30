@@ -406,7 +406,7 @@ private struct GimmeTabBar: View {
         }
         .padding(.horizontal, vertical ? 5 : 8)
         .padding(.vertical, vertical ? 8 : 5)
-        .background(appearance.theme?.card ?? Color(red: 0.05, green: 0.04, blue: 0.09), in: RoundedRectangle(cornerRadius: appearance.theme?.radius ?? 28))
+        .background(appearance.theme?.card ?? (appearance.colorScheme == .light ? Color.white : Color(red: 0.05, green: 0.04, blue: 0.09)), in: RoundedRectangle(cornerRadius: appearance.theme?.radius ?? 28))
         .overlay { RoundedRectangle(cornerRadius: appearance.theme?.radius ?? 28).stroke(appearance.theme?.border ?? accent.opacity(0.45), lineWidth: 1).allowsHitTesting(false) }
         .shadow(color: accent.opacity(0.35), radius: 16, y: 4)
         .padding(.horizontal, vertical ? 6 : 14)
