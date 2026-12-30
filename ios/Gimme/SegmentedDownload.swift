@@ -191,9 +191,11 @@ final class SegmentedDownload: NSObject, URLSessionDataDelegate {
             config.requestCachePolicy = .reloadIgnoringLocalCacheData
             self.session = URLSession(configuration: config, delegate: self,
                                       delegateQueue: self.queue)
+            var launched = 0
             for index in self.state.segments.indices
             where !self.state.segments[index].isComplete {
-                self.launchSegment(index)
+                if launched >= self.state.connections { break }
+                self.launchSegment(index); launched += 1
             }
             if self.state.isComplete {
                 self.finish()
@@ -370,6 +372,8 @@ final class SegmentedDownload: NSObject, URLSessionDataDelegate {
             reportProgress(force: true)
             if state.isComplete {
                 finish()
+            } else if let next = state.segments.indices.first(where: { !state.segments[$0].isComplete && tasks[$0] == nil }) {
+                launchSegment(next)
             }
             return
         }
