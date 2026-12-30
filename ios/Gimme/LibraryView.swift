@@ -65,6 +65,7 @@ private enum LibrarySort: String, CaseIterable {
 
 struct LibraryView: View {
     @Environment(\.gimmeAccent) private var accent
+    @Environment(\.gimmeAppearance) private var appearance
     @EnvironmentObject private var manager: DownloadManager
 
     @State private var items: [LibraryItem] = []
@@ -178,8 +179,7 @@ struct LibraryView: View {
                     if visible.isEmpty {
                         emptyCard
                     } else {
-                        LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)],
-                                  spacing: 12) {
+                        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: appearance == .terminal || appearance == .mono ? 6 : 16), count: appearance == .terminal || appearance == .blueprint ? 3 : (appearance == .paper || appearance == .tidal ? 1 : 2)), spacing: appearance == .terminal || appearance == .mono ? 6 : 16) {
                             ForEach(visible) { item in
                                 LibraryCard(item: item)
                                     .onTapGesture { open(item) }
