@@ -61,7 +61,7 @@ extension GimmeAppearance {
     case .void: return .init(background: Color(hex: 0x08080B), backgroundSecondary: Color(hex: 0x130D1B), accent: Color(hex: 0xA970FF), card: Color(hex: 0x111116), border: Color(hex: 0x25232C), radius: 14)
     case .terminal: return .init(background: Color(hex: 0x090D0F), backgroundSecondary: Color(hex: 0x101918), accent: Color(hex: 0x8CE6C3), card: Color(hex: 0x11191B), border: Color(hex: 0x243432), radius: 8)
     case .paper: return .init(background: Color(hex: 0xF3F0EA), backgroundSecondary: Color(hex: 0xEAE5DC), accent: Color(hex: 0x7050B8), card: Color(hex: 0xFFFFFF), border: Color(hex: 0xE5E0D7), radius: 16)
-    case .graphite: return .init(background: Color(hex: 0x17181B), backgroundSecondary: Color(hex: 0x1C1D21), accent: Color(hex: 0xFFAD66), card: Color(hex: 0x222429), border: Color(hex: 0x34363C), radius: 12)
+    case .graphite: return .init(background: Color(hex: 0x17181B), backgroundSecondary: Color(hex: 0x1C1D21), accent: Color(hex: 0x8FA8C8), card: Color(hex: 0x222429), border: Color(hex: 0x34363C), radius: 12)
     case .lavenderHaze: return .init(background: Color(hex: 0x100E17), backgroundSecondary: Color(hex: 0x1C1427), accent: Color(hex: 0xC5A4FF), card: Color(hex: 0x1A1722), border: Color(hex: 0x30263C), radius: 18)
     case .blueprint: return .init(background: Color(hex: 0x091321), backgroundSecondary: Color(hex: 0x101F32), accent: Color(hex: 0x65C9FF), card: Color(hex: 0x101E30), border: Color(hex: 0x203A54), radius: 10)
     case .obsidian: return .init(background: Color(hex: 0x0C0B0D), backgroundSecondary: Color(hex: 0x151116), accent: Color(hex: 0xC49BDA), card: Color(hex: 0x161417), border: Color(hex: 0x2A252C), radius: 20)
@@ -81,7 +81,6 @@ enum GimmeAppColor: String, CaseIterable, Identifiable {
     case blue
     case purple
     case green
-    case orange
     case pink
 
     var id: String { rawValue }
@@ -91,7 +90,6 @@ enum GimmeAppColor: String, CaseIterable, Identifiable {
         case .blue: return "Blue"
         case .purple: return "Purple"
         case .green: return "Green"
-        case .orange: return "Orange"
         case .pink: return "Pink"
         }
     }
@@ -101,7 +99,6 @@ enum GimmeAppColor: String, CaseIterable, Identifiable {
         case .blue: return Color(red: 0.04, green: 0.52, blue: 1.0)
         case .purple: return Color(red: 0x7C / 255.0, green: 0x3A / 255.0, blue: 0xED / 255.0)
         case .green: return Color(red: 0.20, green: 0.78, blue: 0.35)
-        case .orange: return Color(red: 1.0, green: 0.58, blue: 0.0)
         case .pink: return Color(red: 1.0, green: 0.18, blue: 0.57)
         }
     }
