@@ -1329,7 +1329,7 @@ final class DownloadManager: NSObject, ObservableObject {
         }
         update(id) {
             $0.state = .failed
-            $0.errorMessage = message
+            $0.errorMessage = message.contains("HTTP 403") ? "Link expired or blocked (403). Reopen the page and download again." : message
         }
         notify(title: "Download failed", body: record.filename, id: id)
         save()
