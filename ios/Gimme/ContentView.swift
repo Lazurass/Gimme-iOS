@@ -59,7 +59,7 @@ struct ContentView: View {
     @State private var selectedTab: AppTab = .browser
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage("gimmeClipboardWatcher") private var clipboardWatcher = true
-    @AppStorage("gimmeAppearanceV2") private var appearanceRaw = "liquidGlass"
+    @AppStorage("gimmeAppearanceV2") private var appearanceRaw = "void"
     @AppStorage("gimmeTabPositionV2") private var tabPositionRaw = GimmeTabPosition.left.rawValue
     @State private var clipboardLink: String?
     @StateObject private var social = SocialCoordinator()

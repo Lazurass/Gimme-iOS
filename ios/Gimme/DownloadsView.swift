@@ -28,7 +28,7 @@ private enum TransferFilter: String, CaseIterable {
 
 struct DownloadsView: View {
     @Environment(\.gimmeAccent) private var accent
-    @AppStorage("gimmeAppearanceV2") private var appearanceRaw = "liquidGlass"
+    @AppStorage("gimmeAppearanceV2") private var appearanceRaw = "void"
     @EnvironmentObject private var manager: DownloadManager
     @EnvironmentObject private var torrents: TorrentManager
     @EnvironmentObject private var social: SocialCoordinator

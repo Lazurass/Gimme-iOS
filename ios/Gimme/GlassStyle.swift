@@ -8,7 +8,6 @@ import SwiftUI
 // app-wide from GimmeApp.
 
 enum GimmeAppearance: String, CaseIterable, Identifiable {
-    case liquidGlass
     case dark
     case light
     case purple
@@ -28,7 +27,6 @@ enum GimmeAppearance: String, CaseIterable, Identifiable {
 
     var label: String {
         switch self {
-        case .liquidGlass: return "Liquid Glass"
         case .dark: return "Dark"
         case .light: return "Light"
         case .purple: return "Purple"
@@ -52,7 +50,7 @@ enum GimmeAppearance: String, CaseIterable, Identifiable {
 
     /// Real/frosted glass surfaces only in Liquid Glass mode; the other
     /// modes use solid surfaces.
-    var glassEnabled: Bool { self == .liquidGlass }
+    var glassEnabled: Bool { false }
 }
 
 
@@ -122,7 +120,7 @@ extension EnvironmentValues {
 }
 
 private struct GimmeAppearanceKey: EnvironmentKey {
-    static let defaultValue: GimmeAppearance = .liquidGlass
+    static let defaultValue: GimmeAppearance = .void
 }
 
 extension EnvironmentValues {
@@ -344,8 +342,6 @@ struct GimmeBackground: View {
         case .purple:
             return [Color(red: 0.10, green: 0.04, blue: 0.20),
                     Color(red: 0.05, green: 0.02, blue: 0.10)]
-        case .liquidGlass:
-            return [Color.black, Color(red: 0.03, green: 0.02, blue: 0.07)]
         case .dark, .minimalist:
             return [Color.black, Color.black]
         default:
