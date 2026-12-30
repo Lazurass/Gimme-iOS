@@ -1001,6 +1001,7 @@ struct DownloadsView: View {
 // MARK: - Row
 
 private struct DownloadRow: View, Equatable {
+    @Environment(\.gimmeAppearance) private var appearance
     let record: DownloadRecord
     let speed: Double
     let accent: Color
@@ -1043,8 +1044,8 @@ private struct DownloadRow: View, Equatable {
 
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
-                    Text(record.filename)
-                        .font(.subheadline.weight(.medium))
+                    Text(appearance == .terminal || appearance == .mono ? record.filename.uppercased() : record.filename)
+                        .font(appearance == .terminal || appearance == .blueprint || appearance == .mono ? .subheadline.monospaced().weight(.semibold) : .subheadline.weight(.medium))
                         .lineLimit(2)
                         .truncationMode(.middle)
                     if let connections = record.segmentedConnections {
@@ -1101,9 +1102,9 @@ private struct DownloadRow: View, Equatable {
                     .layoutPriority(1)
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 12)
-        .gimmeCard(cornerRadius: 20)
+        .padding(.horizontal, appearance.theme == nil ? 14 : (appearance == .terminal || appearance == .mono ? 10 : 18))
+        .padding(.vertical, appearance == .terminal || appearance == .mono ? 8 : 16)
+        .gimmeCard(cornerRadius: appearance.theme?.radius ?? 20)
         .contentShape(Rectangle())
     }
 
