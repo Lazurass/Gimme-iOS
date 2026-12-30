@@ -72,6 +72,17 @@ struct SettingsView: View {
                 }
 
 
+                Section("Appearance") {
+                    Picker("Mode", selection: $colorSchemeRaw) {
+                        Text("System").tag("system")
+                        Text("Light").tag("light")
+                        Text("Dark").tag("dark")
+                    }
+                    .pickerStyle(.segmented)
+                } footer: {
+                    Text("System follows your iPhone appearance. Light and Dark stay selected until you change this setting.")
+                }
+
                 Section {
                     HStack(spacing: 12) {
                         ForEach(GimmeAppColor.allCases) { option in
