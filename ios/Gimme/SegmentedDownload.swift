@@ -177,7 +177,8 @@ final class SegmentedDownload: NSObject, URLSessionDataDelegate {
                 }
                 let handle = try FileHandle(forWritingTo: self.partialURL)
                 // Preallocate (sparse) so segment writes land at final offsets.
-                try handle.truncate(atOffset: UInt64(self.state.totalBytes))
+                let existing = (try? FileManager.default.attributesOfItem(atPath: self.partialURL.path)[.size] as? NSNumber)?.int64Value ?? 0
+                if existing != self.state.totalBytes { try handle.truncate(atOffset: UInt64(self.state.totalBytes)) }
                 self.fileHandle = handle
             } catch {
                 self.fail("Could not create the partial file: \(error.localizedDescription)")
@@ -213,7 +214,6 @@ final class SegmentedDownload: NSObject, URLSessionDataDelegate {
             for task in self.tasks.values { task.cancel() }
             self.tasks = [:]
             self.session?.invalidateAndCancel()
-            try? self.fileHandle?.synchronize()
             try? self.fileHandle?.close()
             self.fileHandle = nil
             if reportProgress {
