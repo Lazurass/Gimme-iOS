@@ -2,6 +2,12 @@ import Foundation
 import UIKit
 import WebKit
 
+struct BrowserUserAgentPreset: Identifiable {
+    let id: String
+    let name: String
+    let value: String
+}
+
 struct MediaItem: Identifiable, Equatable {
     let id = UUID()
     let urlString: String
@@ -25,6 +31,27 @@ struct MediaItem: Identifiable, Equatable {
 final class BrowserModel: NSObject, ObservableObject {
     static let userAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) "
         + "AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1"
+
+    static let userAgentPresets: [BrowserUserAgentPreset] = [
+        BrowserUserAgentPreset(
+            id: "iphone-safari", name: "Safari · iPhone",
+            value: userAgent),
+        BrowserUserAgentPreset(
+            id: "iphone-chrome", name: "Chrome · iPhone",
+            value: "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/131.0.0.0 Mobile/15E148 Safari/604.1"),
+        BrowserUserAgentPreset(
+            id: "android-chrome", name: "Chrome · Android",
+            value: "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"),
+        BrowserUserAgentPreset(
+            id: "mac-safari", name: "Safari · macOS",
+            value: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15"),
+        BrowserUserAgentPreset(
+            id: "mac-chrome", name: "Chrome · macOS",
+            value: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"),
+        BrowserUserAgentPreset(
+            id: "windows-chrome", name: "Chrome · Windows",
+            value: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
+    ]
 
     static let downloadableExtensions: Set<String> = [
         "mp4", "mov", "m4v", "mkv", "webm", "avi", "mpg", "mpeg", "3gp",
@@ -61,6 +88,7 @@ final class BrowserModel: NSObject, ObservableObject {
     /// A pop-up or forced redirect the ad blocker stopped.
     @Published var blockedURL: URL?
     @Published var downloadActionURL: URL?
+    @Published var userAgentPreset = "iphone-safari"
 
     /// True while a navigation we allowed is still waiting for its page,
     /// so server redirects along the way are let through.
@@ -101,7 +129,8 @@ final class BrowserModel: NSObject, ObservableObject {
         webView.navigationDelegate = self
         webView.uiDelegate = self
         webView.allowsBackForwardNavigationGestures = true
-        webView.customUserAgent = Self.userAgent
+        userAgentPreset = UserDefaults.standard.string(forKey: "gimmeBrowserUserAgent") ?? "iphone-safari"
+        webView.customUserAgent = Self.userAgentPresets.first(where: { $0.id == userAgentPreset })?.value ?? Self.userAgent
         webView.scrollView.decelerationRate = .normal
         webView.scrollView.contentInsetAdjustmentBehavior = .never
         AdBlocker.apply(to: webView)
@@ -191,13 +220,22 @@ final class BrowserModel: NSObject, ObservableObject {
         webView.load(URLRequest(url: url))
     }
 
-    @Published var desktopMode = false
-    func toggleDesktopMode() {
-        desktopMode.toggle()
-        webView.customUserAgent = desktopMode
-            ? "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15"
-            : Self.userAgent
+    var desktopMode: Bool {
+        userAgentPreset == "mac-safari" || userAgentPreset == "mac-chrome"
+            || userAgentPreset == "windows-chrome"
+    }
+
+    func setUserAgentPreset(_ id: String) {
+        guard let preset = Self.userAgentPresets.first(where: { $0.id == id }),
+              userAgentPreset != id else { return }
+        userAgentPreset = id
+        UserDefaults.standard.set(id, forKey: "gimmeBrowserUserAgent")
+        webView.customUserAgent = preset.value
         webView.reload()
+    }
+
+    func toggleDesktopMode() {
+        setUserAgentPreset(desktopMode ? "iphone-safari" : "mac-safari")
     }
     func findInPage(_ text: String) {
         guard !text.isEmpty else { return }
