@@ -105,6 +105,24 @@ private struct BrowserTabView: View {
                     HistorySheet(model: model)
                 }
             }
+            .confirmationDialog("Direct download link", isPresented: Binding(
+                get: { model.downloadActionURL != nil },
+                set: { if !$0 { model.downloadActionURL = nil } }
+            ), titleVisibility: .visible) {
+                if let url = model.downloadActionURL {
+                    Button("Copy Link") {
+                        UIPasteboard.general.url = url
+                        model.downloadActionURL = nil
+                    }
+                    Button("Download") {
+                        model.downloadActionURL = nil
+                        model.requestDownload(url: url)
+                    }
+                }
+                Button("Cancel", role: .cancel) { model.downloadActionURL = nil }
+            } message: {
+                Text(model.downloadActionURL?.absoluteString ?? "")
+            }
             .alert("Gimme", isPresented: Binding(
                 get: { model.alertMessage != nil },
                 set: { if !$0 { model.alertMessage = nil } }
