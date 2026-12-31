@@ -19,11 +19,7 @@ Six icon-only tabs: Browser, Downloads, Library, Store, Torrent, Settings.
   search for plain queries), back/forward/reload/stop, loading progress,
   bookmarks, history (last 100 pages), start page, long-press a link →
   **Download Link** / Copy Link.
-- **Liquid Glass design** — real Liquid Glass (`glassEffect`) on the tab
-  bar, toolbars, and header cards on iOS 26+, translucent glass-look
-  rows with specular edges (no per-row blur, so scrolling stays fast),
-  over a coloured glow backdrop for the glass to refract;
-  frosted-material fallback on iOS 17–25. Settings has an **App Color**
+ Settings has an **App Color**
   picker (Blue / Purple / Green / Orange / Pink accent, Purple default), an
   **Appearance** style picker (**Liquid Glass** default, **Dark**, **Light**,
   **Purple** solid surfaces), and a Dark / Light / System color-scheme
