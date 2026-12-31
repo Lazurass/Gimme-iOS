@@ -2,6 +2,31 @@ import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 
+/// Each theme picks one of these home screen arrangements.
+private enum HomeLayout {
+    case list, grid, console, editorial, minimal, tiles
+
+    init(_ appearance: GimmeAppearance) {
+        switch appearance {
+        case .dark, .purple, .void, .obsidian: self = .list
+        case .lavenderHaze, .tidal: self = .grid
+        case .terminal, .mono, .signal: self = .console
+        case .paper, .light: self = .editorial
+        case .minimalist: self = .minimal
+        case .graphite, .blueprint: self = .tiles
+        }
+    }
+
+    var fontDesign: Font.Design {
+        switch self {
+        case .console: return .monospaced
+        case .editorial: return .serif
+        case .grid: return .rounded
+        default: return .default
+        }
+    }
+}
+
 /// Clean home screen: active downloads, saved files, one add button.
 struct HomeView: View {
     let onOpenTab: (AppTab) -> Void
@@ -10,6 +35,8 @@ struct HomeView: View {
 
     @Environment(\.gimmeAccent) private var accent
     @EnvironmentObject private var manager: DownloadManager
+    @Environment(\.gimmeAppearance) private var appearance
+    private var layout: HomeLayout { HomeLayout(appearance) }
 
     @State private var linkRecord: DownloadRecord?
     @State private var linkText = ""
@@ -60,17 +87,13 @@ struct HomeView: View {
                     }
                 }
             }
-            Button { showingAdd = true } label: {
-                Image(systemName: "plus")
-                    .font(.system(size: 28, weight: .medium))
-                    .foregroundStyle(.white)
-                    .frame(width: 64, height: 64)
-                    .background(accent, in: Circle())
-            }
+            Button { showingAdd = true } label: { addLabel }
             .buttonStyle(PressStyle())
             .accessibilityLabel("Add download")
             .padding(.vertical, 10)
         }
+        .fontDesign(layout.fontDesign)
+        .background(GimmeBackground())
         .sheet(isPresented: $showingAdd, onDismiss: runPending) {
             AddSheet(
                 onSubmit: { pendingInput = $0; showingAdd = false },
@@ -119,7 +142,15 @@ struct HomeView: View {
     @ViewBuilder private var savedList: some View {
         if !saved.isEmpty {
             heading("SAVED")
-            ForEach(saved) { savedRow($0).transition(rowTransition) }
+            switch layout {
+            case .grid, .tiles:
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12),
+                                         count: layout == .grid ? 2 : 3), spacing: 12) {
+                    ForEach(saved) { savedRow($0).transition(rowTransition) }
+                }
+            default:
+                ForEach(saved) { savedRow($0).transition(rowTransition) }
+            }
         }
     }
 
@@ -133,7 +164,9 @@ struct HomeView: View {
 
     private var header: some View {
         HStack(spacing: 10) {
-            Text("Gimme").font(.system(size: 32, weight: .bold))
+            Text(layout == .console ? "gimme_" : "Gimme")
+                .font(.system(size: layout == .editorial ? 42 : (layout == .minimal ? 22 : 32),
+                              weight: layout == .minimal ? .medium : .bold))
             Spacer()
             Menu {
                 Button("All downloads", systemImage: "arrow.down.circle") { onShowAll() }
@@ -163,18 +196,41 @@ struct HomeView: View {
         Text(text).font(.caption.weight(.bold)).tracking(2).foregroundStyle(.secondary)
     }
 
+    @ViewBuilder private var addLabel: some View {
+        switch layout {
+        case .editorial, .console:
+            Text(layout == .console ? "[ + add ]" : "Add a download")
+                .font(.headline)
+                .foregroundStyle(layout == .console ? accent : Color.white)
+                .frame(maxWidth: 420, minHeight: 52)
+                .background(layout == .console ? accent.opacity(0.12) : accent,
+                            in: RoundedRectangle(cornerRadius: layout == .console ? 6 : 26))
+                .padding(.horizontal, 22)
+        default:
+            Image(systemName: "plus")
+                .font(.system(size: 28, weight: layout == .minimal ? .light : .medium))
+                .foregroundStyle(layout == .minimal ? accent : Color.white)
+                .frame(width: 64, height: 64)
+                .background(layout == .minimal ? Color.clear : accent,
+                            in: RoundedRectangle(cornerRadius: layout == .tiles ? 16 : 32))
+        }
+    }
+
     private func activeRow(_ record: DownloadRecord) -> some View {
         HStack(spacing: 14) {
             VStack(alignment: .leading, spacing: 6) {
                 Text(record.filename).font(.subheadline.weight(.semibold))
                     .lineLimit(1).truncationMode(.middle)
-                ProgressView(value: record.progress ?? 0).tint(accent)
+                GimmeThemedProgress(value: record.progress ?? 0)
                     .animation(.easeOut(duration: 0.3), value: record.progress)
                 Text(status(record)).font(.caption).foregroundStyle(.secondary)
             }
             Button { toggle(record) } label: { circleIcon(toggleIcon(record.state)) }
                 .accessibilityLabel(record.isActive ? "Pause" : "Resume")
         }
+        .padding(layout == .grid || layout == .tiles ? 14 : 0)
+        .background(layout == .grid || layout == .tiles ? Color.primary.opacity(0.06) : Color.clear,
+                    in: RoundedRectangle(cornerRadius: layout == .grid ? 22 : 10))
         .contextMenu {
             OrderAndLinkMenu(record: record) {
                 linkText = copiedWebLink()
@@ -214,20 +270,7 @@ struct HomeView: View {
 
     private func savedRow(_ record: DownloadRecord) -> some View {
         Button { open(record) } label: {
-            HStack(spacing: 14) {
-                Image(systemName: FileKind.of(filename: record.filename).systemImage)
-                    .foregroundStyle(accent)
-                    .frame(width: 44, height: 44)
-                    .background(accent.opacity(0.14), in: RoundedRectangle(cornerRadius: 13))
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(record.filename).font(.subheadline.weight(.semibold))
-                        .lineLimit(1).truncationMode(.middle)
-                    Text(Format.bytes(max(record.totalBytes, record.bytesDownloaded)))
-                        .font(.caption).foregroundStyle(.secondary)
-                }
-                Spacer()
-            }
-            .contentShape(Rectangle())
+            savedLabel(record).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .contextMenu {
@@ -238,6 +281,65 @@ struct HomeView: View {
                 }
             }
             Button("Delete", systemImage: "trash", role: .destructive) { manager.delete(record) }
+        }
+    }
+
+    @ViewBuilder private func savedLabel(_ record: DownloadRecord) -> some View {
+        let name = Text(record.filename)
+        let size = Text(Format.bytes(max(record.totalBytes, record.bytesDownloaded)))
+            .font(.caption).foregroundStyle(.secondary)
+        let icon = Image(systemName: FileKind.of(filename: record.filename).systemImage)
+            .foregroundStyle(accent)
+        switch layout {
+        case .list:
+            HStack(spacing: 14) {
+                icon.frame(width: 44, height: 44)
+                    .background(accent.opacity(0.14), in: RoundedRectangle(cornerRadius: 13))
+                VStack(alignment: .leading, spacing: 3) {
+                    name.font(.subheadline.weight(.semibold)).lineLimit(1).truncationMode(.middle)
+                    size
+                }
+                Spacer()
+            }
+        case .grid:
+            VStack(spacing: 10) {
+                icon.font(.system(size: 34)).frame(maxWidth: .infinity, minHeight: 90)
+                    .background(accent.opacity(0.14), in: RoundedRectangle(cornerRadius: 18))
+                name.font(.caption.weight(.semibold)).lineLimit(1).truncationMode(.middle)
+                size
+            }
+            .padding(10)
+            .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 24))
+        case .tiles:
+            VStack(alignment: .leading, spacing: 8) {
+                icon.font(.title2)
+                Spacer(minLength: 0)
+                name.font(.caption2.weight(.semibold)).lineLimit(2)
+                size
+            }
+            .frame(maxWidth: .infinity, minHeight: 100, alignment: .leading)
+            .padding(10)
+            .overlay(RoundedRectangle(cornerRadius: 8)
+                .stroke(accent.opacity(0.45),
+                        style: StrokeStyle(lineWidth: 1, dash: appearance == .blueprint ? [4, 3] : [])))
+        case .console:
+            HStack(spacing: 8) {
+                Text(">").foregroundStyle(accent)
+                name.font(.footnote).lineLimit(1).truncationMode(.middle)
+                Spacer()
+                size
+            }
+        case .editorial:
+            VStack(alignment: .leading, spacing: 4) {
+                name.font(.title3.weight(.semibold)).lineLimit(2)
+                size
+                Divider().padding(.top, 8)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        case .minimal:
+            name.font(.body).lineLimit(1).truncationMode(.middle)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.vertical, 4)
         }
     }
 
