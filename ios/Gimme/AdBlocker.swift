@@ -165,7 +165,9 @@ enum AdBlocker {
     static func apply(to webView: WKWebView, completion: (() -> Void)? = nil) {
         let controller = webView.configuration.userContentController
         controller.removeAllContentRuleLists()
-        webView.configuration.preferences.javaScriptCanOpenWindowsAutomatically = !isOn
+        // Keep JS popups enabled so legitimate download handlers can call window.open().
+        // WKUIDelegate + navigationDelegate still inspect and block ad popups.
+        webView.configuration.preferences.javaScriptCanOpenWindowsAutomatically = true
         webViews.add(webView)
         guard isOn else { completion?(); return }
         updateListsIfOld()
