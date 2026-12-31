@@ -277,6 +277,14 @@ private struct BrowserTabView: View {
                         Button { model.toggleDesktopMode() } label: {
                             Label(model.desktopMode ? "Mobile Site" : "Desktop Site", systemImage: "desktopcomputer")
                         }
+                        Picker("User Agent", selection: Binding(
+                            get: { model.userAgentPreset },
+                            set: { model.setUserAgentPreset($0) }
+                        )) {
+                            ForEach(BrowserModel.userAgentPresets) { preset in
+                                Text(preset.name).tag(preset.id)
+                            }
+                        }
                         Button { model.zoom(by: 0.25) } label: { Label("Zoom In", systemImage: "plus.magnifyingglass") }
                         Button { model.zoom(by: -0.25) } label: { Label("Zoom Out", systemImage: "minus.magnifyingglass") }
                         if let url = model.currentURL {
