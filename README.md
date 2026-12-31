@@ -2,7 +2,7 @@
 
 <h1 align="center">Gimme - iOS Downloader</h1>
 
-<p align="center">Browse anything, tap <b>Download</b>, keep the file. Background downloads, torrents, ZIP stream-extract, Liquid Glass.</p>
+<p align="center">Browse anything, tap <b>Download</b>, keep the file. Background downloads, torrents, ZIP stream-extract.</p>
 
 <p align="center"><a href="https://github.com/Lazurass/Gimme-iOS/releases">Releases</a> · <a href="https://github.com/Lazurass/Gimme-iOS/issues">Issues</a></p>
 
