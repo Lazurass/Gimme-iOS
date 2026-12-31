@@ -277,9 +277,12 @@ struct HomeView: View {
             if let other = manager.waitingOn(record) { return "Starts after \(other.filename)" }
             return record.errorMessage ?? record.state.label
         }
-        let speed = Format.speed(manager.speeds[record.id] ?? 0)
+        let rawSpeed = manager.speeds[record.id] ?? 0
+        let speed = Format.speed(rawSpeed)
         let done = Format.bytes(record.bytesDownloaded)
-        return speed.isEmpty ? done : "\(speed) · \(done)"
+        let total = record.totalBytes > 0 ? " / \(Format.bytes(record.totalBytes))" : ""
+        let eta = Format.eta(bytesLeft: record.totalBytes - record.bytesDownloaded, speed: rawSpeed)
+        return [speed, done + total, eta].filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
     private func toggleIcon(_ state: DownloadState) -> String {

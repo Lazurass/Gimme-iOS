@@ -142,6 +142,14 @@ enum Format {
         byteCount(value)
     }
 
+    static func eta(bytesLeft: Int64, speed: Double) -> String {
+        guard bytesLeft > 0, speed > 0 else { return "" }
+        let seconds = Int(Double(bytesLeft) / speed)
+        if seconds < 60 { return "~\(max(seconds, 1))s left" }
+        if seconds < 3600 { return "~\(seconds / 60)m \(seconds % 60)s left" }
+        return "~\(seconds / 3600)h \((seconds % 3600) / 60)m left"
+    }
+
     static func speed(_ bytesPerSecond: Double) -> String {
         guard bytesPerSecond > 0 else { return "" }
         return byteCount(Int64(bytesPerSecond)) + "/s"

@@ -326,8 +326,10 @@ struct DownloadsView: View {
         case .completed: return size
         case .failed: return record.errorMessage ?? "Failed"
         case .downloading:
-            let speed = Format.speed(manager.speeds[record.id] ?? 0)
-            return "\(Format.bytes(record.bytesDownloaded)) \(speed)"
+            let rawSpeed = manager.speeds[record.id] ?? 0
+            let eta = Format.eta(bytesLeft: record.totalBytes - record.bytesDownloaded, speed: rawSpeed)
+            return ["\(Format.bytes(record.bytesDownloaded)) / \(Format.bytes(max(record.totalBytes, record.bytesDownloaded)))",
+                    Format.speed(rawSpeed), eta].filter { !$0.isEmpty }.joined(separator: " · ")
         default:
             if let other = manager.waitingOn(record) { return "Starts after \(other.filename)" }
             return record.state.label

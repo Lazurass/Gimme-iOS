@@ -423,6 +423,16 @@ extension BrowserModel: WKNavigationDelegate {
             UIApplication.shared.open(url)
             return
         }
+        // Link catcher: tapped file links download instead of navigating.
+        let tappedExt = (url.lastPathComponent as NSString).pathExtension.lowercased()
+        let catchExts: Set<String> = ["zip","rar","7z","tar","gz","bz2","xz","dmg","iso","apk","ipa","epub","exe","msi","bin","mp4","mkv","webm","mp3","flac"]
+        if navigationAction.navigationType == .linkActivated,
+           navigationAction.targetFrame?.isMainFrame == true,
+           catchExts.contains(tappedExt) {
+            decisionHandler(.cancel)
+            requestDownload(url: url)
+            return
+        }
         if navigationAction.shouldPerformDownload {
             decisionHandler(.cancel)
             requestDownload(url: url)
@@ -434,6 +444,8 @@ extension BrowserModel: WKNavigationDelegate {
             decisionHandler(.cancel)
             if Self.downloadableExtensions.contains(ext) {
                 requestDownload(url: url)
+            } else if let openInNewTab {
+                openInNewTab(url)
             } else {
                 webView.load(navigationAction.request)
             }
@@ -488,8 +500,8 @@ extension BrowserModel: WKUIDelegate {
                  createWebViewWith configuration: WKWebViewConfiguration,
                  for navigationAction: WKNavigationAction,
                  windowFeatures: WKWindowFeatures) -> WKWebView? {
-        if navigationAction.targetFrame == nil {
-            webView.load(navigationAction.request)
+        if navigationAction.targetFrame == nil, let url = navigationAction.request.url {
+            if let openInNewTab { openInNewTab(url) } else { webView.load(navigationAction.request) }
         }
         return nil
     }

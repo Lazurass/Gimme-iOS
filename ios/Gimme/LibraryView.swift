@@ -324,7 +324,7 @@ struct LibraryView: View {
     }
 
     private var folderTiles: some View {
-        LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible())], spacing: 12) {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 12)], spacing: 12) {
             ForEach([LibraryCategory.videos, .images, .audio, .archives], id: \.self) { cat in
                 Button { withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) { category = category == cat ? .all : cat } } label: {
                     VStack(alignment: .leading, spacing: 8) {

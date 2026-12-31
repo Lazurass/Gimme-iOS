@@ -294,6 +294,8 @@ struct ContentView: View {
             case .settings: SettingsView(browserTabs: browserTabs)
             }
         }
+        .frame(maxWidth: selectedTab == .browser ? .infinity : 1100,
+               maxHeight: .infinity)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 

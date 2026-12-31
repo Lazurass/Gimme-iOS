@@ -59,6 +59,8 @@ struct SettingsView: View {
                     card("info.circle.fill", "About", versionText) { aboutPage }
                 }
                 .padding(16)
+                .frame(maxWidth: 760)
+                .frame(maxWidth: .infinity)
             }
             .background(GimmeBackground())
             .navigationTitle("Settings")
