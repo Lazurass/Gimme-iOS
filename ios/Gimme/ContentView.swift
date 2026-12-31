@@ -47,6 +47,31 @@ enum AppTab: Hashable, CaseIterable {
     }
 }
 
+
+/// Obvious screen-open animation: fade + slide up + slight scale, spring.
+/// Replays every time the screen is opened (fresh identity per tab).
+struct ScreenEntrance: ViewModifier {
+    var delay: Double = 0
+    @State private var shown = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    func body(content: Content) -> some View {
+        content
+            .opacity(shown ? 1 : 0)
+            .offset(y: shown ? 0 : 36)
+            .scaleEffect(shown ? 1 : 0.96)
+            .onAppear {
+                shown = false
+                withAnimation(reduceMotion ? .easeOut(duration: 0.15)
+                              : .spring(response: 0.5, dampingFraction: 0.78).delay(delay)) {
+                    shown = true
+                }
+            }
+    }
+}
+extension View {
+    func screenEntrance(delay: Double = 0) -> some View { modifier(ScreenEntrance(delay: delay)) }
+}
+
 struct ContentView: View {
     // Deliberately NOT @EnvironmentObject: subscribing here re-evaluated
     // the entire tab hierarchy (and tab bar) on every download-progress
@@ -81,6 +106,8 @@ struct ContentView: View {
                         onShowAll: { showAllDownloads = true },
                         onSubmit: handleInput)
                         .environmentObject(manager)
+                        .screenEntrance()
+                        .id("home")
                 } else {
                     VStack(spacing: 0) {
                         HStack {
@@ -260,10 +287,10 @@ struct ContentView: View {
         Group {
             switch selectedTab {
             case .browser: BrowserView(model: browser)
-            case .downloads: DownloadsView()
-            case .library: LibraryView()
+            case .downloads: DownloadsView().screenEntrance().id("downloads")
+            case .library: LibraryView().screenEntrance().id("library")
             case .store: StoreView(store: store) { selectedTab = .downloads }
-            case .torrent: TorrentView()
+            case .torrent: TorrentView().screenEntrance().id("torrent")
             case .settings: SettingsView(browser: browser)
             }
         }

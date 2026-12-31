@@ -34,18 +34,19 @@ struct TorrentView: View {
     var body: some View {
         NavigationStack {
             List {
-                headerRow(swarmHeader)
-                headerRow(importButton)
-                headerRow(magnetBar)
-                headerRow(noteCard)
-                headerRow(downloadsCaption)
+                headerRow(swarmHeader.screenEntrance(delay: 0.00))
+                headerRow(importButton.screenEntrance(delay: 0.06))
+                headerRow(magnetBar.screenEntrance(delay: 0.12))
+                headerRow(noteCard.screenEntrance(delay: 0.18))
+                headerRow(downloadsCaption.screenEntrance(delay: 0.24))
 
                 if torrents.records.isEmpty {
                     headerRow(emptyCard)
                 }
-                ForEach(torrents.records) { record in
+                ForEach(Array(torrents.records.enumerated()), id: \.element.id) { index, record in
                     TorrentRow(record: record,
                                onToggle: { torrents.togglePaused(record) })
+                        .screenEntrance(delay: 0.05 * Double(min(index, 8)))
                         .listRowSeparator(.hidden)
                         .listRowBackground(Color.clear)
                         .listRowInsets(EdgeInsets(top: 5, leading: 16, bottom: 5, trailing: 16))

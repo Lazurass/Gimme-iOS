@@ -138,8 +138,8 @@ struct LibraryView: View {
                     }
                     }
 
-                    storageBar
-                    folderTiles
+                    storageBar.screenEntrance(delay: 0.08)
+                    folderTiles.screenEntrance(delay: 0.16)
 
                     ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 10) {
@@ -184,8 +184,8 @@ struct LibraryView: View {
                         emptyCard
                     } else {
                         VStack(spacing: 10) {
-                            ForEach(visible) { item in
-                                recentRow(item)
+                            ForEach(Array(visible.enumerated()), id: \.element.id) { index, item in
+                                recentRow(item).screenEntrance(delay: 0.05 * Double(min(index, 8)))
                                     .onTapGesture { open(item) }
                                     .contextMenu { contextMenu(for: item) }
                                     .transition(.move(edge: .bottom).combined(with: .opacity))
