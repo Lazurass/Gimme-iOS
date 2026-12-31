@@ -158,6 +158,7 @@ struct ContentView: View {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.15) {
                 withAnimation(.easeOut(duration: 0.45)) { showSplash = false }
             }
+            UIApplication.shared.isIdleTimerDisabled = UserDefaults.standard.bool(forKey: "gimmeKeepScreenOn")
             social.onPick = { option, result in
                 startSocialDownload(option, from: result)
             }

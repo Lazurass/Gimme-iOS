@@ -28,7 +28,6 @@ struct BrowserView: View {
     @ObservedObject var model: BrowserModel
 
     @State private var addressText = ""
-    @State private var homeQuery = ""
     @State private var sheet: BrowserSheet?
     @State private var scanning = false
     @FocusState private var addressFocused: Bool
@@ -103,116 +102,88 @@ struct BrowserView: View {
     }
 
     private var addressBar: some View {
-        HStack(spacing: 8) {
-            HStack(spacing: 6) {
-                Image(systemName: "magnifyingglass")
+        HStack(spacing: 10) {
+            Image(systemName: model.currentURL?.scheme == "https" ? "lock.fill" : "magnifyingglass")
+                .font(.footnote)
+                .foregroundStyle(accent)
+            TextField("Search or enter address", text: $addressText)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .keyboardType(.webSearch)
+                .submitLabel(.go)
+                .focused($addressFocused)
+                .onSubmit {
+                    model.load(addressText: addressText)
+                    addressFocused = false
+                }
+            if addressFocused && !addressText.isEmpty {
+                Button { addressText = "" } label: { Image(systemName: "xmark.circle.fill") }
                     .foregroundStyle(.secondary)
-                TextField("Search or enter address", text: $addressText)
-                    .lineLimit(1)
-                    .frame(maxWidth: .infinity, minHeight: 44)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .keyboardType(.webSearch)
-                    .submitLabel(.go)
-                    .focused($addressFocused)
-                    .onSubmit {
-                        model.load(addressText: addressText)
-                        addressFocused = false
-                    }
-                if !addressText.isEmpty {
-                    Button {
-                        addressText = ""
-                    } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .foregroundStyle(.secondary)
-                            // ~18pt glyph: expand hit area to 44pt
-                            // without growing the capsule.
-                            .contentShape(Rectangle().inset(by: -13))
-                    }
-                    .buttonStyle(.plain)
                     .accessibilityLabel("Clear address")
-                }
-            }
-            .padding(.horizontal, 14)
-            .frame(maxWidth: .infinity, minHeight: 44)
-            .gimmeGlassCapsule()
-
-            if model.isLoading {
-                Button {
-                    model.stop()
-                } label: {
-                    Image(systemName: "xmark")
-                        .frame(width: 44, height: 44)
-                        .gimmeGlassCircle()
-                        .contentShape(Circle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Stop loading")
             } else if model.currentURL != nil {
-                Button {
-                    model.reload()
-                } label: {
-                    Image(systemName: "arrow.clockwise")
-                        .frame(width: 44, height: 44)
-                        .gimmeGlassCircle()
-                        .contentShape(Circle())
+                Button { model.isLoading ? model.stop() : model.reload() } label: {
+                    Image(systemName: model.isLoading ? "xmark" : "arrow.clockwise")
+                        .contentTransition(.symbolEffect(.replace))
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Reload")
+                .accessibilityLabel(model.isLoading ? "Stop loading" : "Reload")
             }
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
+        .padding(.horizontal, 16)
+        .frame(height: 46)
+        .background(Color.primary.opacity(0.08), in: Capsule())
+        .padding(.horizontal, 14)
+        .padding(.vertical, 6)
     }
 
     private var bottomBar: some View {
-        GimmeGlassContainer {
-            HStack(spacing: 12) {
-                HStack(spacing: 14) {
-                    Button {
-                        model.goBack()
-                    } label: {
-                        Image(systemName: "chevron.left")
-                            .contentShape(Rectangle().inset(by: -11))
+        HStack {
+            barButton("chevron.left", "Back", enabled: model.canGoBack) { model.goBack() }
+            barButton("chevron.right", "Forward", enabled: model.canGoForward) { model.goForward() }
+            Spacer()
+            Button { scanAndShowMedia() } label: {
+                Group {
+                    if scanning {
+                        ProgressView().tint(.white)
+                    } else {
+                        Image(systemName: "arrow.down").font(.title2.weight(.bold))
                     }
-                    .disabled(!model.canGoBack)
-                    .accessibilityLabel("Back")
+                }
+                .foregroundStyle(.white)
+                .frame(width: 58, height: 58)
+                .background(accent, in: Circle())
+            }
+            .buttonStyle(PressStyle())
+            .disabled(model.currentURL == nil || scanning)
+            .opacity(model.currentURL == nil ? 0.4 : 1)
+            .accessibilityLabel("Download from this page")
+            Spacer()
+            barButton("bookmark", "Bookmarks", enabled: true) { sheet = .bookmarks }
+            moreMenu
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+    }
 
-                    Button {
-                        model.goForward()
-                    } label: {
-                        Image(systemName: "chevron.right")
-                            .contentShape(Rectangle().inset(by: -11))
-                    }
-                    .disabled(!model.canGoForward)
-                    .accessibilityLabel("Forward")
+    private func barButton(_ icon: String, _ label: String, enabled: Bool,
+                           action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: icon).font(.title3).frame(width: 44, height: 44)
+        }
+        .disabled(!enabled)
+        .accessibilityLabel(label)
+    }
 
-                    Button {
-                        model.goHome()
-                        addressText = ""
-                    } label: {
-                        Image(systemName: "house")
-                            .contentShape(Rectangle().inset(by: -11))
-                    }
-                    .disabled(model.currentURL == nil)
-                    .accessibilityLabel("Home")
-
-                    Button {
-                        model.toggleBookmarkForCurrentPage()
-                    } label: {
-                        Image(systemName: model.isCurrentPageBookmarked ? "star.fill" : "star")
-                            .foregroundStyle(model.isCurrentPageBookmarked ? accent : Color.primary)
-                            .contentShape(Rectangle().inset(by: -11))
-                    }
-                    .disabled(model.currentURL == nil)
-                    .accessibilityLabel(model.isCurrentPageBookmarked
-                                        ? "Remove bookmark" : "Bookmark this page")
-
+    private var moreMenu: some View {
                     Menu {
-                        Button {
-                            sheet = .bookmarks
-                        } label: {
-                            Label("Bookmarks", systemImage: "star")
+                        if model.currentURL != nil {
+                            Button(model.isCurrentPageBookmarked ? "Remove bookmark" : "Add bookmark",
+                                   systemImage: model.isCurrentPageBookmarked ? "star.fill" : "star") {
+                                model.toggleBookmarkForCurrentPage()
+                            }
+                            Button("Start page", systemImage: "house") {
+                                model.goHome()
+                                addressText = ""
+                            }
                         }
                         Button {
                             sheet = .history
@@ -238,130 +209,42 @@ struct BrowserView: View {
                             Text("Bing").tag("bing")
                         }
                     } label: {
-                        Image(systemName: "ellipsis.circle")
-                            .contentShape(Rectangle().inset(by: -11))
+                        Image(systemName: "ellipsis").font(.title3).frame(width: 44, height: 44)
                     }
-                    .accessibilityLabel("Bookmarks and history")
-                }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 12)
-                .fixedSize(horizontal: true, vertical: false)
-                // NOT interactive glass: an interactive glassEffect on
-                // the container competes with the buttons inside it
-                // for touches (same reason as the tab bar capsule).
-                .gimmeGlassCapsule()
-
-                Spacer(minLength: 8)
-
-                Button {
-                    scanAndShowMedia()
-                } label: {
-                    HStack(spacing: 6) {
-                        if scanning {
-                            ProgressView()
-                                .tint(.white)
-                        } else {
-                            Image(systemName: "arrow.down.circle.fill")
-                        }
-                        Text("Download")
-                            .fontWeight(.semibold)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.8)
-                    }
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 12)
-                    .gimmeGlassCapsule(tint: accent, interactive: true)
-                    .foregroundStyle(.white)
-                    .contentShape(Capsule())
-                }
-                .buttonStyle(.plain)
-                .fixedSize(horizontal: true, vertical: false)
-                .layoutPriority(1)
-                .disabled(model.currentURL == nil || scanning)
-                .opacity(model.currentURL == nil ? 0.4 : 1)
-            }
-        }
-        .font(.title3)
-        .padding(.horizontal, 14)
-        .padding(.vertical, 8)
+                    .accessibilityLabel("More")
     }
 
     private var startPage: some View {
         ScrollView {
-            VStack(spacing: 20) {
-                VStack(spacing: 6) {
-                    Image("GimmeLogo")
-                        .resizable()
-                        .scaledToFit()
-                        .frame(width: 96, height: 96)
-                        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-                    Text("Gimme")
-                        .font(.largeTitle.bold())
-                    Text("Browse anything, tap Download, keep the file.")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
-                        .padding(.horizontal, 8)
-                }
-                .padding(.top, 40)
-
-                HStack(spacing: 6) {
-                    Image(systemName: "magnifyingglass")
-                        .foregroundStyle(.secondary)
-                    TextField("Search or enter address", text: $homeQuery)
-                        .lineLimit(1)
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .keyboardType(.webSearch)
-                        .submitLabel(.go)
-                        .onSubmit {
-                            model.load(addressText: homeQuery)
-                        }
-                }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 3)
-                .gimmeGlassCapsule()
-
-                if !model.bookmarks.isEmpty {
-                    VStack(alignment: .leading, spacing: 10) {
-                        Text("Bookmarks")
-                            .font(.headline)
-                        ForEach(model.bookmarks) { bookmark in
-                            Button {
-                                if let url = URL(string: bookmark.urlString) {
-                                    model.load(url: url)
-                                }
-                            } label: {
-                                HStack(spacing: 10) {
-                                    Image(systemName: "star.fill")
-                                        .foregroundStyle(.secondary)
-                                        .fixedSize()
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(bookmark.title)
-                                            .foregroundStyle(.primary)
-                                            .lineLimit(1)
-                                            .truncationMode(.tail)
-                                        Text(bookmark.urlString)
-                                            .font(.caption)
-                                            .foregroundStyle(.secondary)
-                                            .lineLimit(1)
-                                            .truncationMode(.middle)
-                                    }
-                                    Spacer(minLength: 0)
-                                }
-                                .padding(14)
-                                .gimmeCard(cornerRadius: 18)
-                                .contentShape(Rectangle())
+            VStack(alignment: .leading, spacing: 22) {
+                Text("Where to?")
+                    .font(.system(size: 34, weight: .bold))
+                    .padding(.top, 30)
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 4), spacing: 18) {
+                    ForEach(model.bookmarks) { bookmark in
+                        Button {
+                            if let url = URL(string: bookmark.urlString) { model.load(url: url) }
+                        } label: {
+                            VStack(spacing: 8) {
+                                Text(String(bookmark.title.prefix(1)).uppercased())
+                                    .font(.title2.weight(.bold))
+                                    .foregroundStyle(accent)
+                                    .frame(width: 60, height: 60)
+                                    .background(accent.opacity(0.14), in: RoundedRectangle(cornerRadius: 18))
+                                Text(bookmark.title).font(.caption).lineLimit(1)
                             }
-                            .buttonStyle(.plain)
-                            .disabled(URL(string: bookmark.urlString) == nil)
                         }
+                        .buttonStyle(PressStyle())
+                        .foregroundStyle(.primary)
                     }
                 }
+                Text(model.bookmarks.isEmpty
+                     ? "Type an address above. Pages you bookmark show up here."
+                     : "Open a page, then tap the purple button to save what's on it.")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
             }
-            .padding(.horizontal, 20)
-            .padding(.bottom, 30)
+            .padding(.horizontal, 22)
         }
         .background(GimmeBackground())
     }

@@ -23,10 +23,6 @@ struct SettingsView: View {
     @AppStorage("gimmeSaveSocialToPhotos") private var saveSocialToPhotos = true
     @AppStorage("gimmeZipMode") private var zipMode = "stream"
     @AppStorage("gimmeKeepScreenOn") private var keepScreenOn = false
-    @AppStorage("gimmeUseCellular") private var useCellular = true
-    @AppStorage("gimmeRetryAttempts") private var retryAttempts = 5
-    @AppStorage("gimmeSpeedProfile") private var speedProfile = "Standard"
-    @AppStorage("gimmeExtractAfter") private var extractAfter = false
 
     private func timeBinding(_ minutes: Binding<Int>) -> Binding<Date> {
         Binding(
@@ -51,26 +47,74 @@ struct SettingsView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
-                Section("Minimalist") {
-                    Picker("Speed profile", selection: $speedProfile) { ForEach(["Data Saver","Standard","Boost"], id: \.self) { Text($0) } }
-                        .onChange(of: threads) { _, _ in manager.applyConnectionsLive() }
-                        .onChange(of: speedProfile) { _, v in threads = v == "Boost" ? 16 : (v == "Data Saver" ? 4 : 8) }
-                    Toggle("Keep screen on while downloading", isOn: $keepScreenOn)
-                        .onChange(of: keepScreenOn) { _, v in UIApplication.shared.isIdleTimerDisabled = v }
-                    Toggle("Use cellular data", isOn: $useCellular)
-                    Stepper("Retry attempts: \(retryAttempts)", value: $retryAttempts, in: 0...10)
-                    Toggle("Extract archives after download", isOn: $extractAfter)
-                    Text("gimme://add?url=…  ·  gimme://browse?url=…").font(.caption.monospaced()).foregroundStyle(.secondary)
+            ScrollView {
+                VStack(spacing: 12) {
+                    card("paintbrush.fill", "Look", "Color and theme") { lookPage }
+                    card("arrow.down.circle.fill", "Downloads", "Speed, limits, schedule") { downloadsPage }
+                    card("folder.fill", "Files", manager.downloadFolderDisplayName) { filesPage }
+                    card("safari.fill", "Browser", "History and cookies") { browserPage }
+                    card("wrench.and.screwdriver.fill", "Tools", "Links, ZIPs, Wi-Fi") { toolsPage }
+                    card("info.circle.fill", "About", versionText) { aboutPage }
                 }
-                Section {
-                    HStack(spacing: 14) {
-                        Image(systemName: "arrow.down.circle.fill").font(.system(size: 64)).shadow(color: accent.opacity(0.8), radius: 18).foregroundStyle(accent)
-                        VStack(alignment: .leading) { Text("Gimme").font(.largeTitle.weight(.bold)); Text(versionText).font(.caption).foregroundStyle(.secondary) }
-                    }.padding(18).background(LinearGradient(colors:[accent.opacity(0.45),Color.black],startPoint:.topLeading,endPoint:.bottomTrailing)).clipShape(RoundedRectangle(cornerRadius:24))
+                .padding(16)
+            }
+            .background(GimmeBackground())
+            .navigationTitle("Settings")
+        }
+        .sheet(isPresented: $showingWifiTransfer) {
+            WifiTransferSheet()
+        }
+        .sheet(isPresented: $showingFolderPicker) {
+            FolderPicker { url in
+                if !manager.setCustomFolder(url) {
+                    clearedMessage = "Couldn't save that folder. Gimme will keep using the default Downloads folder."
                 }
+            }
+            .ignoresSafeArea()
+        }
+        .alert("Gimme", isPresented: Binding(
+            get: { clearedMessage != nil },
+            set: { if !$0 { clearedMessage = nil } }
+        )) {
+            Button("OK", role: .cancel) { clearedMessage = nil }
+        } message: {
+            Text(clearedMessage ?? "")
+        }
+    }
 
+    private func card<Page: View>(_ icon: String, _ title: String, _ detail: String,
+                                  @ViewBuilder page: @escaping () -> Page) -> some View {
+        NavigationLink {
+            page()
+        } label: {
+            HStack(spacing: 14) {
+                Image(systemName: icon)
+                    .foregroundStyle(accent)
+                    .frame(width: 44, height: 44)
+                    .background(accent.opacity(0.14), in: RoundedRectangle(cornerRadius: 13))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).font(.headline)
+                    Text(detail).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                }
+                Spacer()
+                Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary)
+            }
+            .padding(14)
+            .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 20))
+        }
+        .buttonStyle(PressStyle())
+        .foregroundStyle(.primary)
+    }
 
+    private func page<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
+        Form { content() }
+            .scrollContentBackground(.hidden)
+            .background(GimmeBackground())
+            .navigationTitle(title)
+    }
+
+    private var lookPage: some View {
+        page("Look") {
                 Section {
                     HStack(spacing: 12) {
                         ForEach(GimmeAppColor.allCases) { option in
@@ -140,10 +184,19 @@ struct SettingsView: View {
                     }
                 } header: {
                     Text("Appearance")
-                } footer: {
-                    Text("Pick a theme. Light themes are Paper, Tidal and Light.")
                 }
 
+                Section {
+                    Toggle("Keep screen on", isOn: $keepScreenOn)
+                        .onChange(of: keepScreenOn) { _, v in UIApplication.shared.isIdleTimerDisabled = v }
+                } header: {
+                    Text("Screen")
+                }
+        }
+    }
+
+    private var downloadsPage: some View {
+        page("Downloads") {
                 Section {
 
                     Toggle("Allow cellular downloads", isOn: $manager.allowCellular)
@@ -157,8 +210,6 @@ struct SettingsView: View {
                         .tint(accent)
                 } header: {
                     Text("Downloads")
-                } footer: {
-                    Text("Cellular applies to downloads started after you change it. Extra downloads wait in the queue.")
                 }
 
                 Section {
@@ -175,12 +226,7 @@ struct SettingsView: View {
                             Text("16").tag(16)
                         }
                         .pickerStyle(.segmented)
-                        Text("Smart Turbo: starts with up to 16, compares sustained speed and reduces connections without cancelling healthy tasks. Respects Retry-After.")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                        Text("Segmented downloading is real: files over 8 MB split into parallel range connections (Auto = 8) when the server supports it, with pause/resume across relaunch. Small files and servers without range support use the background single-connection path. Segmented runs while Gimme is alive (background grace + keep-alive help); if iOS kills the app it resumes on next launch.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                        .onChange(of: threads) { _, _ in manager.applyConnectionsLive() }
                         Divider()
                         HStack(spacing: 8) {
                             Image(systemName: "arrow.clockwise")
@@ -200,6 +246,22 @@ struct SettingsView: View {
                     .padding(.vertical, 4)
                 } header: {
                     Text("Download Engine")
+                }
+
+                Section {
+                    Toggle("Only download during window", isOn: $scheduleEnabled)
+                        .tint(accent)
+                        .onChange(of: scheduleEnabled) { _, _ in
+                            manager.scheduleSettingsChanged()
+                        }
+                    if scheduleEnabled {
+                        DatePicker("Start", selection: timeBinding($scheduleStart),
+                                   displayedComponents: .hourAndMinute)
+                        DatePicker("End", selection: timeBinding($scheduleEnd),
+                                   displayedComponents: .hourAndMinute)
+                    }
+                } header: {
+                    Text("Scheduler")
                 }
 
                 Section {
@@ -224,10 +286,12 @@ struct SettingsView: View {
                     }
                 } header: {
                     Text("Background keep-alive")
-                } footer: {
-                    Text("Uses location updates to stay awake, so the queue and speeds stay live. Uses more battery. Background downloads already work without this — keep-alive just keeps Gimme awake. Your location is never stored or sent anywhere.")
                 }
+        }
+    }
 
+    private var filesPage: some View {
+        page("Files") {
                 Section {
                     LabeledContent {
                         Text(manager.downloadFolderDisplayName)
@@ -249,24 +313,6 @@ struct SettingsView: View {
                     .disabled(!manager.isCustomFolder)
                 } header: {
                     Text("Download folder")
-                } footer: {
-                    Text("Pick any folder in Files (iCloud Drive or On My iPhone). Gimme remembers it with a bookmark and saves finished downloads there. Library shows what's in the current folder.")
-                }
-
-                Section("Browser") {
-                    Button(role: .destructive) {
-                        browser.clearCookiesAndCache {
-                            clearedMessage = "Cookies and cache cleared. You'll be logged out of sites in Gimme's browser."
-                        }
-                    } label: {
-                        Label("Clear Cookies & Cache", systemImage: "trash")
-                    }
-                    Button(role: .destructive) {
-                        browser.clearHistory()
-                        clearedMessage = "History cleared."
-                    } label: {
-                        Label("Clear History", systemImage: "clock")
-                    }
                 }
 
                 Section {
@@ -286,28 +332,32 @@ struct SettingsView: View {
                     }
                 } header: {
                     Text("Storage")
-                } footer: {
-                    Text("Finished files are in the Files app under Gimme → Downloads.")
                 }
+        }
+    }
 
-                Section {
-                    Toggle("Only download during window", isOn: $scheduleEnabled)
-                        .tint(accent)
-                        .onChange(of: scheduleEnabled) { _, _ in
-                            manager.scheduleSettingsChanged()
+    private var browserPage: some View {
+        page("Browser") {
+                Section("Browser") {
+                    Button(role: .destructive) {
+                        browser.clearCookiesAndCache {
+                            clearedMessage = "Cookies and cache cleared. You'll be logged out of sites in Gimme's browser."
                         }
-                    if scheduleEnabled {
-                        DatePicker("Start", selection: timeBinding($scheduleStart),
-                                   displayedComponents: .hourAndMinute)
-                        DatePicker("End", selection: timeBinding($scheduleEnd),
-                                   displayedComponents: .hourAndMinute)
+                    } label: {
+                        Label("Clear Cookies & Cache", systemImage: "trash")
                     }
-                } header: {
-                    Text("Scheduler")
-                } footer: {
-                    Text("Outside the window new downloads wait as Scheduled; use Start Now on a download to override. iOS can't wake Gimme at an exact time if it's been killed — scheduled downloads start when the window opens while the app is alive, or on next launch.")
+                    Button(role: .destructive) {
+                        browser.clearHistory()
+                        clearedMessage = "History cleared."
+                    } label: {
+                        Label("Clear History", systemImage: "clock")
+                    }
                 }
+        }
+    }
 
+    private var toolsPage: some View {
+        page("Tools") {
                 Section {
                     Picker("ZIP downloads", selection: $zipMode) {
                         Text("Stream-extract (never store the ZIP)")
@@ -334,10 +384,12 @@ struct SettingsView: View {
                     }
                 } header: {
                     Text("Tools")
-                } footer: {
-                    Text("Stream-extract downloads a ZIP file-by-file straight into a folder, so a 20 GB ZIP needs 20 GB free, not 40 GB (server must support range requests). Extract+delete downloads the ZIP first, extracts it, then deletes the ZIP. Clipboard watcher checks for copied links when you open Gimme (iOS may show a paste banner). Clean filenames strips release tags like 1080p/WEB-DL/x264 and formats years as (2024). Wi-Fi Transfer serves your download folder on your local network with no password while open. Social links resolve to a quality picker; finished social videos/photos also save to Photos (audio previews stay in Library).")
                 }
+        }
+    }
 
+    private var aboutPage: some View {
+        page("About") {
                 Section("About") {
                     Link(destination: URL(string: "https://github.com/Lazurass")!) {
                         HStack(spacing: 12) {
@@ -386,30 +438,6 @@ struct SettingsView: View {
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
-            }
-            .scrollContentBackground(.hidden)
-            .contentMargins(.bottom, GimmeLayout.tabBarClearance, for: .scrollContent)
-            .background(GimmeBackground())
-            .navigationTitle("Settings")
-            .sheet(isPresented: $showingWifiTransfer) {
-                WifiTransferSheet()
-            }
-            .sheet(isPresented: $showingFolderPicker) {
-                FolderPicker { url in
-                    if !manager.setCustomFolder(url) {
-                        clearedMessage = "Couldn't save that folder. Gimme will keep using the default Downloads folder."
-                    }
-                }
-                .ignoresSafeArea()
-            }
-            .alert("Gimme", isPresented: Binding(
-                get: { clearedMessage != nil },
-                set: { if !$0 { clearedMessage = nil } }
-            )) {
-                Button("OK", role: .cancel) { clearedMessage = nil }
-            } message: {
-                Text(clearedMessage ?? "")
-            }
         }
     }
 }

@@ -13,7 +13,7 @@ struct HomeView: View {
 
     @State private var showingAdd = false
     @State private var pendingInput: String?
-    @State private var pendingBrowser = false
+    @State private var pendingTab: AppTab?
     @State private var previewRecord: DownloadRecord?
     @State private var playerRecord: DownloadRecord?
     @State private var shareItem: ShareItem?
@@ -74,8 +74,9 @@ struct HomeView: View {
         .sheet(isPresented: $showingAdd, onDismiss: runPending) {
             AddSheet(
                 onSubmit: { pendingInput = $0; showingAdd = false },
-                onBrowse: { pendingBrowser = true; showingAdd = false })
-                .presentationDetents([.height(200)])
+                onBrowse: { pendingTab = .browser; showingAdd = false },
+                onTorrents: { pendingTab = .torrent; showingAdd = false })
+                .presentationDetents([.height(220)])
                 .presentationDragIndicator(.visible)
         }
         .sheet(item: $previewRecord) { record in
@@ -100,9 +101,9 @@ struct HomeView: View {
     /// Runs after the add sheet is gone, so later dialogs can present.
     private func runPending() {
         if let input = pendingInput { onSubmit(input) }
-        if pendingBrowser { onOpenTab(.browser) }
+        if let tab = pendingTab { onOpenTab(tab) }
         pendingInput = nil
-        pendingBrowser = false
+        pendingTab = nil
     }
 
     private var header: some View {
@@ -231,10 +232,12 @@ struct HomeView: View {
 private struct AddSheet: View {
     let onSubmit: (String) -> Void
     let onBrowse: () -> Void
+    let onTorrents: () -> Void
 
     @Environment(\.gimmeAccent) private var accent
     @State private var text = ""
     @State private var importing = false
+    @State private var hint: String?
     @State private var shown = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @FocusState private var focused: Bool
@@ -261,17 +264,16 @@ private struct AddSheet: View {
             .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 18))
 
             HStack {
-                icon(delay: 0.00, "link", "Download link") { text.isEmpty ? (focused = true) : submit(text) }
+                icon(delay: 0.00, "link", "Paste and download") { fromClipboard() }
                 Spacer()
-                icon(delay: 0.04, "terminal", "Download from copied cURL") { submit(UIPasteboard.general.string ?? "") }
+                icon(delay: 0.05, "safari", "Browser", onBrowse)
                 Spacer()
-                icon(delay: 0.08, "chevron.left.forwardslash.chevron.right", "Download from copied command") {
-                    submit(UIPasteboard.general.string ?? "")
-                }
+                icon(delay: 0.10, "doc.text", "Import a list") { importing = true }
                 Spacer()
-                icon(delay: 0.12, "safari", "Browser", onBrowse)
-                Spacer()
-                icon(delay: 0.16, "doc.text", "Import a list") { importing = true }
+                icon(delay: 0.15, "globe", "Torrents", onTorrents)
+            }
+            if let hint {
+                Text(hint).font(.caption).foregroundStyle(.secondary)
             }
         }
         .padding(22)
@@ -282,6 +284,11 @@ private struct AddSheet: View {
             defer { if access { url.stopAccessingSecurityScopedResource() } }
             submit((try? String(contentsOf: url, encoding: .utf8)) ?? "")
         }
+    }
+
+    private func fromClipboard() {
+        let copied = UIPasteboard.general.string ?? ""
+        if copied.isEmpty { hint = "Copy a link first, then tap again." } else { submit(copied) }
     }
 
     private func submit(_ value: String) {
