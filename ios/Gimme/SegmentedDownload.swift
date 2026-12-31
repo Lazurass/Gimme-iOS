@@ -119,12 +119,15 @@ final class SegmentedDownload: NSObject, URLSessionDataDelegate {
     private let onFail: (String) -> Void
 
     private let queue = OperationQueue()
-    private var session: URLSession?
+    /// One session per slot: over HTTP/2 a single session would squeeze every
+    /// range through one TCP connection.
+    private var sessions: [URLSession] = []
+    private var sessionByIndex: [Int: URLSession] = [:]
     private var fileHandle: FileHandle?
     private var tasks: [Int: URLSessionDataTask] = [:]
-    private var segmentIndexByTask: [Int: Int] = [:] // taskIdentifier -> segment
+    private var segmentIndexByTask: [ObjectIdentifier: Int] = [:] // task -> segment
     private var retryCounts: [Int: Int] = [:]
-    private var retryAfterByTask: [Int: TimeInterval] = [:]
+    private var retryAfterByTask: [ObjectIdentifier: TimeInterval] = [:]
     private var stopped = false // paused / cancelled / finished / failed
     private var lastProgressReport = Date.distantPast
     private let lock = NSLock()
@@ -184,13 +187,15 @@ final class SegmentedDownload: NSObject, URLSessionDataDelegate {
                 self.fail("Could not create the partial file: \(error.localizedDescription)")
                 return
             }
-            let config = URLSessionConfiguration.default
-            config.httpMaximumConnectionsPerHost = self.state.connections
-            config.timeoutIntervalForRequest = 30
-            config.waitsForConnectivity = true
-            config.requestCachePolicy = .reloadIgnoringLocalCacheData
-            self.session = URLSession(configuration: config, delegate: self,
-                                      delegateQueue: self.queue)
+            for _ in 0..<max(1, min(self.state.connections, 16)) {
+                let config = URLSessionConfiguration.default
+                config.timeoutIntervalForRequest = 30
+                config.waitsForConnectivity = true
+                config.requestCachePolicy = .reloadIgnoringLocalCacheData
+                config.urlCache = nil
+                self.sessions.append(URLSession(configuration: config, delegate: self,
+                                                delegateQueue: self.queue))
+            }
             var launched = 0
             for index in self.state.segments.indices
             where !self.state.segments[index].isComplete {
@@ -215,7 +220,7 @@ final class SegmentedDownload: NSObject, URLSessionDataDelegate {
             guard let self else { return }
             for task in self.tasks.values { task.cancel() }
             self.tasks = [:]
-            self.session?.invalidateAndCancel()
+            self.sessions.forEach { $0.invalidateAndCancel() }
             try? self.fileHandle?.close()
             self.fileHandle = nil
             if reportProgress {
@@ -228,7 +233,10 @@ final class SegmentedDownload: NSObject, URLSessionDataDelegate {
     // MARK: Segment tasks (serial queue)
 
     private func launchSegment(_ index: Int) {
-        guard !stopped, let session, let url = record.url else { return }
+        guard !stopped, !sessions.isEmpty, let url = record.url else { return }
+        let busy = Set(tasks.keys.compactMap { sessionByIndex[$0].map(ObjectIdentifier.init) })
+        let session = sessions.first { !busy.contains(ObjectIdentifier($0)) }
+            ?? sessions[index % sessions.count]
         let segment = state.segments[index]
         guard !segment.isComplete else { return }
         var request = URLRequest(url: url)
@@ -241,7 +249,8 @@ final class SegmentedDownload: NSObject, URLSessionDataDelegate {
         }
         let task = session.dataTask(with: request)
         tasks[index] = task
-        segmentIndexByTask[task.taskIdentifier] = index
+        sessionByIndex[index] = session
+        segmentIndexByTask[ObjectIdentifier(task)] = index
         task.resume()
     }
 
@@ -269,7 +278,7 @@ final class SegmentedDownload: NSObject, URLSessionDataDelegate {
     private func splitLargestSegment() {
         func left(_ i: Int) -> Int64 { state.segments[i].length - state.segments[i].downloaded }
         guard let slow = tasks.keys.max(by: { left($0) < left($1) }),
-              left(slow) > 2 * 1024 * 1024 else { return }
+              left(slow) > 1024 * 1024 else { return }
         let old = state.segments[slow]
         let middle = old.nextOffset + left(slow) / 2
         state.segments[slow].end = middle - 1
@@ -291,7 +300,7 @@ final class SegmentedDownload: NSObject, URLSessionDataDelegate {
         try? fileHandle?.synchronize()
         try? fileHandle?.close()
         fileHandle = nil
-        session?.finishTasksAndInvalidate()
+        sessions.forEach { $0.finishTasksAndInvalidate() }
         let snapshot = state
         DispatchQueue.main.async {
             self.onProgress(snapshot)
@@ -304,7 +313,7 @@ final class SegmentedDownload: NSObject, URLSessionDataDelegate {
         stopped = true
         for task in tasks.values { task.cancel() }
         tasks = [:]
-        session?.invalidateAndCancel()
+        sessions.forEach { $0.invalidateAndCancel() }
         try? fileHandle?.synchronize()
         try? fileHandle?.close()
         fileHandle = nil
@@ -320,7 +329,7 @@ final class SegmentedDownload: NSObject, URLSessionDataDelegate {
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask,
                     didReceive response: URLResponse,
                     completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
-        guard let index = segmentIndexByTask[dataTask.taskIdentifier], !stopped else {
+        guard let index = segmentIndexByTask[ObjectIdentifier(dataTask)], !stopped else {
             completionHandler(.cancel)
             return
         }
@@ -332,7 +341,7 @@ final class SegmentedDownload: NSObject, URLSessionDataDelegate {
         if http.statusCode == 429 || http.statusCode == 503 {
             if let retryAfter = http.value(forHTTPHeaderField: "Retry-After"),
                let seconds = TimeInterval(retryAfter.trimmingCharacters(in: .whitespaces)) {
-                retryAfterByTask[dataTask.taskIdentifier] = min(max(seconds, 1), 120)
+                retryAfterByTask[ObjectIdentifier(dataTask)] = min(max(seconds, 1), 120)
             }
             completionHandler(.cancel)
             return // didCompleteWithError drives the retry
@@ -360,7 +369,7 @@ final class SegmentedDownload: NSObject, URLSessionDataDelegate {
 
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask,
                     didReceive data: Data) {
-        guard let index = segmentIndexByTask[dataTask.taskIdentifier],
+        guard let index = segmentIndexByTask[ObjectIdentifier(dataTask)],
               !stopped, let fileHandle else { return }
         var segment = state.segments[index]
         let remaining = segment.length - segment.downloaded
@@ -382,10 +391,10 @@ final class SegmentedDownload: NSObject, URLSessionDataDelegate {
 
     func urlSession(_ session: URLSession, task: URLSessionTask,
                     didCompleteWithError error: Error?) {
-        guard let index = segmentIndexByTask.removeValue(forKey: task.taskIdentifier)
+        guard let index = segmentIndexByTask.removeValue(forKey: ObjectIdentifier(task))
         else { return }
         tasks[index] = nil
-        let retryAfter = retryAfterByTask.removeValue(forKey: task.taskIdentifier)
+        let retryAfter = retryAfterByTask.removeValue(forKey: ObjectIdentifier(task))
         guard !stopped else { return }
 
         if state.segments[index].isComplete {

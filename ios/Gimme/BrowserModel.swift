@@ -37,6 +37,17 @@ final class BrowserModel: NSObject, ObservableObject {
     ]
 
     let webView: WKWebView
+    let tabID = UUID()
+    var openInNewTab: ((URL) -> Void)?
+
+    // Shared between tabs so one tab can't overwrite another's saves.
+    private static var cachedBookmarks: [Bookmark]?
+    private static var cachedHistory: [HistoryEntry]?
+
+    func refreshLists() {
+        bookmarks = Self.cachedBookmarks ?? bookmarks
+        history = Self.cachedHistory ?? history
+    }
 
     @Published var currentURL: URL?
     @Published var pageTitle: String = ""
@@ -81,21 +92,12 @@ final class BrowserModel: NSObject, ObservableObject {
         webView.customUserAgent = Self.userAgent
         webView.scrollView.decelerationRate = .normal
         webView.scrollView.contentInsetAdjustmentBehavior = .never
-        // Tracker/ad blocking = faster pages, less data. Known ad hosts only.
-        let rules = """
-        [{"trigger":{"url-filter":".*","if-domain":["*doubleclick.net","*googlesyndication.com","*googleadservices.com","*adservice.google.com","*amazon-adsystem.com","*adsrvr.org","*adnxs.com","*taboola.com","*outbrain.com","*criteo.com","*scorecardresearch.com","*quantserve.com"]},"action":{"type":"block"}}]
-        """
-        WKContentRuleListStore.default().compileContentRuleList(
-            forIdentifier: "gimme-trackers", encodedContentRuleList: rules
-        ) { [weak self] list, _ in
-            guard let list else { return }
-            DispatchQueue.main.async {
-                self?.webView.configuration.userContentController.add(list)
-            }
-        }
+        AdBlocker.apply(to: webView)
 
-        bookmarks = Self.load([Bookmark].self, from: Self.bookmarksURL) ?? []
-        history = Self.load([HistoryEntry].self, from: Self.historyURL) ?? []
+        bookmarks = Self.cachedBookmarks ?? Self.load([Bookmark].self, from: Self.bookmarksURL) ?? []
+        history = Self.cachedHistory ?? Self.load([HistoryEntry].self, from: Self.historyURL) ?? []
+        Self.cachedBookmarks = bookmarks
+        Self.cachedHistory = history
 
         observations = [
             webView.observe(\.estimatedProgress, options: [.new]) { [weak self] view, _ in
@@ -209,6 +211,7 @@ final class BrowserModel: NSObject, ObservableObject {
     }
 
     func toggleBookmarkForCurrentPage() {
+        refreshLists()
         guard let currentURL else { return }
         if let index = bookmarks.firstIndex(where: { $0.urlString == currentURL.absoluteString }) {
             bookmarks.remove(at: index)
@@ -219,25 +222,27 @@ final class BrowserModel: NSObject, ObservableObject {
                 at: 0
             )
         }
-        save(bookmarks, to: Self.bookmarksURL)
+        saveBookmarks()
     }
 
     func deleteBookmarks(at offsets: IndexSet) {
+        refreshLists()
         bookmarks.remove(atOffsets: offsets)
-        save(bookmarks, to: Self.bookmarksURL)
+        saveBookmarks()
     }
 
     func clearHistory() {
         history = []
-        save(history, to: Self.historyURL)
+        saveHistory()
     }
 
     private func recordHistory(url: URL, title: String) {
+        refreshLists()
         if history.first?.urlString == url.absoluteString {
             // Same page again (reload / title arrived late): refresh title.
             if !title.isEmpty {
                 history[0].title = title
-                save(history, to: Self.historyURL)
+                saveHistory()
             }
             return
         }
@@ -253,6 +258,16 @@ final class BrowserModel: NSObject, ObservableObject {
         if history.count > 100 {
             history = Array(history.prefix(100))
         }
+        saveHistory()
+    }
+
+    private func saveBookmarks() {
+        Self.cachedBookmarks = bookmarks
+        save(bookmarks, to: Self.bookmarksURL)
+    }
+
+    private func saveHistory() {
+        Self.cachedHistory = history
         save(history, to: Self.historyURL)
     }
 
@@ -499,7 +514,13 @@ extension BrowserModel: WKUIDelegate {
             ) { _ in
                 UIPasteboard.general.url = linkURL
             }
-            return UIMenu(title: linkURL.absoluteString, children: [download, copy])
+            let newTab = UIAction(
+                title: "Open in New Tab",
+                image: UIImage(systemName: "plus.square.on.square")
+            ) { _ in
+                self?.openInNewTab?(linkURL)
+            }
+            return UIMenu(title: linkURL.absoluteString, children: [newTab, download, copy])
         }
         completionHandler(configuration)
     }
