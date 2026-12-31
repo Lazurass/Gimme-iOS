@@ -50,6 +50,8 @@ final class DownloadManager: NSObject, ObservableObject {
     private var segmentedEngines: [UUID: SegmentedDownload] = [:]
     private var zipEngines: [UUID: ZipStreamExtractor] = [:]
     private var probes: [UUID: SegmentedProbe] = [:]
+    /// Refreshed URLs must be range-probed before saved segment offsets are reused.
+    private var freshLinkIDs: Set<UUID> = []
     /// Records the user manually started outside the schedule window.
     private var scheduleOverrideIDs: Set<UUID> = []
     private var scheduleTimer: Timer?
@@ -920,11 +922,20 @@ final class DownloadManager: NSObject, ObservableObject {
               url.scheme?.lowercased() == "http" || url.scheme?.lowercased() == "https"
         else { return false }
         try? FileManager.default.removeItem(at: resumeDataFile(for: record.id))
+        if let oldURL = record.url, oldURL.host?.caseInsensitiveCompare(url.host ?? "") != .orderedSame {
+            // Do not forward credentials scoped to the old host to a refreshed CDN URL.
+            update(record.id) { item in
+                item.headers = item.headers.filter {
+                    !["cookie", "authorization", "proxy-authorization"].contains($0.key.lowercased())
+                }
+            }
+        }
+        if record.segmentState != nil { freshLinkIDs.insert(record.id) }
         update(record.id) {
             $0.urlString = url.absoluteString
             $0.errorMessage = nil
             $0.state = .queued
-            if $0.segmentState == nil { $0.bytesDownloaded = 0 }
+            if $0.segmentState == nil { $0.bytesDownloaded = 0; $0.totalBytes = 0 }
         }
         save()
         startNextIfNeeded()
@@ -995,7 +1006,7 @@ final class DownloadManager: NSObject, ObservableObject {
             }
         }
         // Resume an existing segmented download directly.
-        if let state = record.segmentState {
+        if let state = record.segmentState, !freshLinkIDs.contains(record.id) {
             return beginSegmented(record: record, state: state)
         }
         // Segmented path: connections > 1 and not known-small. A one-byte
@@ -1019,6 +1030,7 @@ final class DownloadManager: NSObject, ObservableObject {
                 self.probes[record.id] = nil
                 guard let current = self.records.first(where: { $0.id == record.id }),
                       current.state == .downloading else { return }
+                let isFreshLink = self.freshLinkIDs.remove(record.id) != nil
                 switch outcome {
                 case .segmented(let total, let responseFilename, let mimeType)
                     where total > 2 * 1024 * 1024:
@@ -1033,20 +1045,47 @@ final class DownloadManager: NSObject, ObservableObject {
                         self.refreshLiveActivity()
                         return
                     }
-                    let state = SegmentedDownload.makeState(
-                        totalBytes: total, connections: connections,
-                        responseFilename: responseFilename, mimeType: mimeType)
+                    let oldState = isFreshLink ? current.segmentState : nil
+                    let state: SegmentedState
+                    if var saved = oldState, saved.totalBytes == total {
+                        // Same-sized range-capable file: retain verified byte offsets.
+                        if let responseFilename { saved.responseFilename = responseFilename }
+                        if let mimeType { saved.mimeType = mimeType }
+                        state = saved
+                    } else {
+                        if isFreshLink {
+                            try? FileManager.default.removeItem(at: self.partialFileURL(for: record.id))
+                        }
+                        state = SegmentedDownload.makeState(
+                            totalBytes: total, connections: connections,
+                            responseFilename: responseFilename, mimeType: mimeType)
+                    }
                     self.update(record.id) {
                         $0.totalBytes = total
+                        $0.bytesDownloaded = state.bytesDownloaded
                         $0.segmentState = state
-                        $0.mimeType = mimeType
+                        $0.mimeType = mimeType ?? $0.mimeType
                     }
                     self.save()
                     if let refreshed = self.records.first(where: { $0.id == record.id }) {
                         _ = self.beginSegmented(record: refreshed, state: state)
                     }
                 default:
-                    _ = self.startBackgroundTask(for: current)
+                    if isFreshLink {
+                        // Fresh URL is not range-capable: discard stale offsets and
+                        // restart with the regular URLSession download task.
+                        try? FileManager.default.removeItem(at: self.partialFileURL(for: record.id))
+                        self.update(record.id) {
+                            $0.segmentState = nil
+                            $0.bytesDownloaded = 0
+                            $0.totalBytes = 0
+                        }
+                        if let fresh = self.records.first(where: { $0.id == record.id }) {
+                            _ = self.startBackgroundTask(for: fresh)
+                        }
+                    } else {
+                        _ = self.startBackgroundTask(for: current)
+                    }
                 }
             }
             return true
