@@ -536,7 +536,7 @@ extension BrowserModel: WKNavigationDelegate {
             if type == "text/html" || type == "application/xhtml+xml" {
                 blockedURL = url
             } else {
-                requestDownload(url: url)
+                presentDownloadActions(for: url)
             }
             return
         }
