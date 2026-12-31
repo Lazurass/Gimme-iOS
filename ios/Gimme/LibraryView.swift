@@ -12,11 +12,13 @@ private enum LibraryCategory: String, CaseIterable {
     case videos = "Videos"
     case images = "Images"
     case audio = "Audio"
+    case archives = "Archives"
     case docs = "Docs"
     case other = "Other"
 
     static func of(filename: String) -> LibraryCategory {
         let ext = (filename as NSString).pathExtension.lowercased()
+        if ["zip","rar","7z","tar","gz","bz2","xz","zst"].contains(ext) { return .archives }
         switch FileKind.of(filename: filename) {
         case .video: return .videos
         case .image: return .images
@@ -35,6 +37,7 @@ private enum LibraryCategory: String, CaseIterable {
         case .videos: return "film"
         case .images: return "photo"
         case .audio: return "music.note"
+        case .archives: return "archivebox.fill"
         case .docs: return "doc.text"
         case .other: return "archivebox"
         }
@@ -135,7 +138,8 @@ struct LibraryView: View {
                     }
                     }
 
-                    categoryChips
+                    storageBar
+                    folderTiles
 
                     ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 10) {
@@ -179,13 +183,15 @@ struct LibraryView: View {
                     if visible.isEmpty {
                         emptyCard
                     } else {
-                        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: appearance == .terminal || appearance == .mono ? 6 : 16), count: appearance == .terminal || appearance == .blueprint ? 3 : (appearance == .paper || appearance == .tidal ? 1 : 2)), spacing: appearance == .terminal || appearance == .mono ? 6 : 16) {
+                        VStack(spacing: 10) {
                             ForEach(visible) { item in
-                                LibraryCard(item: item)
+                                recentRow(item)
                                     .onTapGesture { open(item) }
                                     .contextMenu { contextMenu(for: item) }
+                                    .transition(.move(edge: .bottom).combined(with: .opacity))
                             }
                         }
+                        .animation(.spring(response: 0.4, dampingFraction: 0.85), value: visible.map(\.id))
                     }
                 }
                 .padding(.horizontal, 16)
@@ -297,6 +303,55 @@ struct LibraryView: View {
                 Text("Keep the file extension so other apps can open it.")
             }
         }
+    }
+
+
+    private var storageBar: some View {
+        let free = manager.freeSpace()
+        let used = max(totalSize, 0)
+        let frac = (used + free) > 0 ? Double(used) / Double(used + free) : 0
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack { Text("Storage").font(.subheadline.weight(.semibold)); Spacer()
+                Text("\(Format.bytes(used)) used · \(Format.gigabytes(free)) free").font(.caption).foregroundStyle(.secondary) }
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Color.primary.opacity(0.1))
+                    Capsule().fill(accent).frame(width: max(6, geo.size.width * min(1, frac)))
+                }
+            }.frame(height: 8)
+            .animation(.spring(response: 0.5, dampingFraction: 0.85), value: frac)
+        }.padding(14).background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 18))
+    }
+
+    private var folderTiles: some View {
+        LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible())], spacing: 12) {
+            ForEach([LibraryCategory.videos, .images, .audio, .archives], id: \.self) { cat in
+                Button { withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) { category = category == cat ? .all : cat } } label: {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Image(systemName: cat.systemImage).font(.title2).foregroundStyle(accent)
+                        Text(cat.rawValue).font(.headline)
+                        Text("\(categoryCounts[cat] ?? 0) files").font(.caption).foregroundStyle(.secondary)
+                    }.frame(maxWidth: .infinity, alignment: .leading).padding(16)
+                    .background(category == cat ? accent.opacity(0.18) : Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 20))
+                    .overlay(RoundedRectangle(cornerRadius: 20).stroke(category == cat ? accent : Color.clear, lineWidth: 1.5))
+                }.buttonStyle(PressStyle()).foregroundStyle(.primary)
+            }
+        }
+    }
+
+    private func recentRow(_ item: LibraryItem) -> some View {
+        HStack(spacing: 14) {
+            Image(systemName: item.category.systemImage).foregroundStyle(accent)
+                .frame(width: 44, height: 44)
+                .background(accent.opacity(0.14), in: RoundedRectangle(cornerRadius: 13))
+            VStack(alignment: .leading, spacing: 3) {
+                Text(item.filename).font(.subheadline.weight(.semibold)).lineLimit(1).truncationMode(.middle)
+                Text("\(Format.bytes(item.size)) · \(item.date.formatted(date: .abbreviated, time: .omitted))")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer()
+        }.padding(12).background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 18))
+        .contentShape(Rectangle())
     }
 
     private var categoryCounts: [LibraryCategory: Int] {

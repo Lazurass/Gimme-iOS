@@ -128,14 +128,15 @@ struct HomeView: View {
 
     @ViewBuilder private var nowList: some View {
         if !active.isEmpty {
-            heading("NOW")
+            speedBanner
+            heading("RECENT DOWNLOADS")
             ForEach(active) { activeRow($0).transition(rowTransition) }
         }
     }
 
     @ViewBuilder private var savedList: some View {
         if !saved.isEmpty {
-            heading("SAVED")
+            heading("RECENT")
             switch layout {
             case .grid, .tiles:
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12),
@@ -159,16 +160,9 @@ struct HomeView: View {
             Text("Copy a link, then pick how to start.")
                 .font(.subheadline).foregroundStyle(.secondary)
                 .padding(.bottom, 8)
-            LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible())], spacing: 12) {
-                shortcut("doc.on.clipboard", "Paste link", "Download what you copied") {
-                    let copied = copiedWebLink()
-                    if copied.isEmpty { message = "Copy a link first, then tap again." }
-                    else { onSubmit(copied) }
-                }
-                shortcut("safari", "Browse", "Find files on the web") { onOpenTab(.browser) }
-                shortcut("globe", "Torrents", "Open a magnet or file") { onOpenTab(.torrent) }
-                shortcut("square.stack.fill", "Library", "See your files") { onOpenTab(.library) }
-            }
+            speedBanner
+            Text("Tap + to add a download.")
+                .font(.subheadline).foregroundStyle(.secondary)
             Label("\(Format.gigabytes(manager.freeSpace())) free on this iPhone", systemImage: "internaldrive")
                 .font(.footnote).foregroundStyle(.secondary)
                 .padding(.top, 10)
@@ -177,22 +171,19 @@ struct HomeView: View {
         .frame(maxWidth: .infinity)
     }
 
-    private func shortcut(_ icon: String, _ title: String, _ detail: String,
-                          _ action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            VStack(alignment: .leading, spacing: 8) {
-                Image(systemName: icon).font(.title2).foregroundStyle(accent)
-                Text(title).font(.headline)
-                Text(detail).font(.caption).foregroundStyle(.secondary)
-                    .lineLimit(2, reservesSpace: true)
-                    .multilineTextAlignment(.leading)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(16)
-            .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 20))
+    private var speedBanner: some View {
+        let total = manager.speeds.values.reduce(0, +)
+        return HStack {
+            Image(systemName: "bolt.fill").foregroundStyle(accent)
+            Text(total > 0 ? Format.speed(total) : "0 KB/s")
+                .font(.title3.weight(.bold)).monospacedDigit()
+                .contentTransition(.numericText())
+            Spacer()
+            Text("\(active.count) active").font(.caption).foregroundStyle(.secondary)
         }
-        .buttonStyle(PressStyle())
-        .foregroundStyle(.primary)
+        .padding(16)
+        .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 20))
+        .animation(.spring(response: 0.4, dampingFraction: 0.85), value: total)
     }
 
     /// Runs after the add sheet is gone, so later dialogs can present.

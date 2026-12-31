@@ -120,17 +120,16 @@ struct TorrentView: View {
     }
 
     private var swarmHeader: some View {
-        VStack(spacing: 8) {
-            ZStack {
-                ForEach(0..<18, id: \.self) { i in
-                    Circle().fill(accent.opacity(i % 3 == 0 ? 0.95 : 0.35)).frame(width: i % 3 == 0 ? 10 : 6, height: i % 3 == 0 ? 10 : 6)
-                        .offset(x: CGFloat((i * 37) % 180 - 90), y: CGFloat((i * 53) % 90 - 45))
-                }
-                Image(systemName: "magnet").font(.system(size: 34, weight: .bold)).foregroundStyle(accent)
-            }.frame(height: 110)
-            Text("Torrent").font(.largeTitle.weight(.bold))
-            Text("\(torrents.records.count) torrents · swarm").font(.caption).foregroundStyle(.secondary)
-        }.frame(maxWidth: .infinity)
+        let total = torrents.records.compactMap(\.downloadSpeed).reduce(0, +)
+        let peers = torrents.records.compactMap(\.peerCount).reduce(0, +)
+        return VStack(spacing: 4) {
+            Text(total > 0 ? Format.speed(total) : "0 KB/s")
+                .font(.system(size: 44, weight: .bold)).monospacedDigit()
+                .contentTransition(.numericText())
+                .animation(.spring(response: 0.4, dampingFraction: 0.85), value: total)
+            Text("\(torrents.records.count) torrents · \(peers) peers")
+                .font(.caption).foregroundStyle(.secondary)
+        }.frame(maxWidth: .infinity).padding(.vertical, 8)
     }
     private var headerCard: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -328,6 +327,7 @@ private struct TorrentRow: View {
                     .lineLimit(1)
                     .truncationMode(.tail)
                     .minimumScaleFactor(0.8)
+                pieceGrid
                 if record.state != .completed {
                     ProgressView(value: min(1, max(0, record.progress)))
                         .tint(accent)
@@ -366,6 +366,20 @@ private struct TorrentRow: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 12)
         .gimmeCard(cornerRadius: 20)
+    }
+
+    private var pieceGrid: some View {
+        let blocks = 40
+        let filled = Int((min(1, max(0, record.progress)) * Double(blocks)).rounded())
+        return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 3), count: 20), spacing: 3) {
+            ForEach(0..<blocks, id: \.self) { i in
+                RoundedRectangle(cornerRadius: 2)
+                    .fill(i < filled ? accent : Color.primary.opacity(0.12))
+                    .frame(height: 8)
+            }
+        }
+        .animation(.spring(response: 0.4, dampingFraction: 0.85), value: filled)
+        .accessibilityLabel("\(Int(record.progress * 100)) percent downloaded")
     }
 
     private var detailText: String {
