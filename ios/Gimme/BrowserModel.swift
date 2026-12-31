@@ -89,6 +89,7 @@ final class BrowserModel: NSObject, ObservableObject {
     @Published var blockedURL: URL?
     @Published var downloadActionURL: URL?
     @Published var userAgentPreset = "iphone-safari"
+    @Published var tabPreview: UIImage?
 
     /// True while a navigation we allowed is still waiting for its page,
     /// so server redirects along the way are let through.
@@ -123,6 +124,29 @@ final class BrowserModel: NSObject, ObservableObject {
         config.dataDetectorTypes = []
         config.defaultWebpagePreferences.allowsContentJavaScript = true
         config.preferences.javaScriptCanOpenWindowsAutomatically = true
+        // Keep direct video/audio pages playable inline, matching Downstream's browser.
+        let inlineMediaScript = """
+        (function() {
+          function enableInlineMedia() {
+            if (!/^(video|audio)\\//.test(document.contentType || '')) return false;
+            const video = document.querySelector('video');
+            if (!video) return false;
+            video.setAttribute('playsinline', '');
+            video.setAttribute('webkit-playsinline', '');
+            return true;
+          }
+          if (!enableInlineMedia()) {
+            const observer = new MutationObserver(function() {
+              if (enableInlineMedia()) observer.disconnect();
+            });
+            observer.observe(document, { childList: true, subtree: true });
+            setTimeout(function() { observer.disconnect(); }, 10000);
+          }
+        })();
+        """
+        config.userContentController.addUserScript(WKUserScript(
+            source: inlineMediaScript, injectionTime: .atDocumentEnd, forMainFrameOnly: false
+        ))
         webView = WKWebView(frame: .zero, configuration: config)
         super.init()
 
@@ -218,6 +242,14 @@ final class BrowserModel: NSObject, ObservableObject {
         appLoad = true
         blockedURL = nil
         webView.load(URLRequest(url: url))
+    }
+
+    func captureTabPreview() {
+        guard currentURL != nil, !webView.isLoading else { return }
+        webView.takeSnapshot(with: nil) { [weak self] image, _ in
+            guard let image else { return }
+            DispatchQueue.main.async { self?.tabPreview = image }
+        }
     }
 
     var desktopMode: Bool {
@@ -374,7 +406,7 @@ final class BrowserModel: NSObject, ObservableObject {
         let referer = currentURL?.absoluteString
         WKWebsiteDataStore.default().httpCookieStore.getAllCookies { [weak self] cookies in
             guard let self else { return }
-            var headers: [String: String] = ["User-Agent": Self.userAgent]
+            var headers: [String: String] = ["User-Agent": self.webView.customUserAgent ?? Self.userAgent]
             if let referer, referer != url.absoluteString {
                 headers["Referer"] = referer
             }
