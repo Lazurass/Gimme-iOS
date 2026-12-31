@@ -32,6 +32,17 @@ final class BrowserTabs: ObservableObject {
         currentIndex = tabs.count - 1
     }
 
+    func applyAdBlocker() {
+        for tab in tabs where tab !== current {
+            AdBlocker.apply(to: tab.webView)
+        }
+        // Reload only after the rule list is compiled and attached,
+        // otherwise the page loads before blocking is active.
+        AdBlocker.apply(to: current.webView) { [weak self] in
+            if self?.current.currentURL != nil { self?.current.reload() }
+        }
+    }
+
     func select(_ model: BrowserModel) {
         guard let index = tabs.firstIndex(where: { $0 === model }) else { return }
         model.refreshLists()

@@ -5,7 +5,9 @@ import UniformTypeIdentifiers
 struct SettingsView: View {
     @Environment(\.gimmeAccent) private var accent
     @EnvironmentObject private var manager: DownloadManager
-    let browser: BrowserModel
+    @ObservedObject var browserTabs: BrowserTabs
+    private var browser: BrowserModel { browserTabs.current }
+    @AppStorage("gimmeAdBlock") private var adBlock = true
     @AppStorage("gimmeAppearanceV2") private var appearanceRaw = GimmeAppearance.void.rawValue
     @AppStorage("gimmeAppColor") private var appColorRaw = GimmeAppColor.purple.rawValue
     @AppStorage("gimmeColorScheme") private var colorSchemeRaw = "system"
@@ -339,6 +341,11 @@ struct SettingsView: View {
     private var browserPage: some View {
         page("Browser") {
                 Section("Browser") {
+                    Toggle("Ad blocker", isOn: $adBlock)
+                        .tint(accent)
+                        .onChange(of: adBlock) { _, _ in browserTabs.applyAdBlocker() }
+                    Text("Blocks ad and tracker hosts in every browser tab.")
+                        .font(.footnote).foregroundStyle(.secondary)
                     Button(role: .destructive) {
                         browser.clearCookiesAndCache {
                             clearedMessage = "Cookies and cache cleared. You'll be logged out of sites in Gimme's browser."
@@ -434,6 +441,25 @@ struct SettingsView: View {
                     } label: {
                         Text("Version")
                     }
+                }
+                Section("Feedback And Support") {
+                    Link(destination: URL(string: "https://discord.com/users/1130475923184033792")!) {
+                        HStack(spacing: 12) {
+                            Image(systemName: "bubble.left.and.bubble.right.fill")
+                                .foregroundStyle(accent)
+                                .frame(width: 44, height: 44)
+                                .background(accent.opacity(0.14), in: RoundedRectangle(cornerRadius: 13))
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Discord").font(.headline).foregroundStyle(.primary)
+                                Text("Feedback and support").font(.subheadline).foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Image(systemName: "arrow.up.right").font(.caption).foregroundStyle(.secondary)
+                        }
+                        .contentShape(Rectangle())
+                    }
+                }
+                Section {
                     Text("Gimme downloads direct file links in the background, even if you leave the app. DRM and blob streams (Netflix, Spotify, etc.) can't be grabbed.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)

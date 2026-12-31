@@ -80,7 +80,7 @@ struct ContentView: View {
     // badges observe them (see GimmeTabBar).
     private var manager: DownloadManager { DownloadManager.shared }
     private var torrents: TorrentManager { TorrentManager.shared }
-    @StateObject private var browser = BrowserModel()
+    @StateObject private var browserTabs = BrowserTabs()
     @State private var selectedTab: AppTab = .downloads
     @State private var showAllDownloads = false
     @AppStorage("gimmeDidSetup") private var didSetup = false
@@ -190,14 +190,14 @@ struct ContentView: View {
             social.onPick = { option, result in
                 startSocialDownload(option, from: result)
             }
-            browser.downloadHandler = { url, headers in
+            browserTabs.downloadHandler = { url, headers in
                 if SocialExtractor.isSocialPage(url) {
                     social.handle(url)
                 } else {
                     browserFile = (url, headers)
                 }
             }
-            browser.magnetHandler = { magnet in
+            browserTabs.magnetHandler = { magnet in
                 if torrents.addMagnet(magnet) {
                     selectedTab = .torrent
                 }
@@ -270,7 +270,7 @@ struct ContentView: View {
             if clipboardLink?.lowercased().hasPrefix("magnet:") != true {
                 Button("Open in Browser") {
                     if let link = clipboardLink, let url = URL(string: link) {
-                        browser.load(url: url)
+                        browserTabs.current.load(url: url)
                         selectedTab = .browser
                     }
                     clipboardLink = nil
@@ -286,12 +286,12 @@ struct ContentView: View {
     @ViewBuilder private var tabContent: some View {
         Group {
             switch selectedTab {
-            case .browser: BrowserView(model: browser)
+            case .browser: BrowserView(tabs: browserTabs)
             case .downloads: DownloadsView().screenEntrance().id("downloads")
             case .library: LibraryView().screenEntrance().id("library")
             case .store: StoreView(store: store) { selectedTab = .downloads }
             case .torrent: TorrentView().screenEntrance().id("torrent")
-            case .settings: SettingsView(browser: browser)
+            case .settings: SettingsView(browserTabs: browserTabs)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)

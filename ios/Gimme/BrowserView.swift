@@ -13,19 +13,30 @@ private enum BrowserSheet: Identifiable {
     case media([MediaItem])
     case bookmarks
     case history
+    case tabs
 
     var id: String {
         switch self {
         case .media: return "media"
         case .bookmarks: return "bookmarks"
         case .history: return "history"
+        case .tabs: return "tabs"
         }
     }
 }
 
 struct BrowserView: View {
+    @ObservedObject var tabs: BrowserTabs
+    var body: some View {
+        BrowserTabView(model: tabs.current, tabs: tabs)
+            .id(tabs.current.tabID)
+    }
+}
+
+private struct BrowserTabView: View {
     @Environment(\.gimmeAccent) private var accent
     @ObservedObject var model: BrowserModel
+    @ObservedObject var tabs: BrowserTabs
 
     @State private var addressText = ""
     @State private var sheet: BrowserSheet?
@@ -78,6 +89,8 @@ struct BrowserView: View {
                     BookmarksSheet(model: model)
                 case .history:
                     HistorySheet(model: model)
+                case .tabs:
+                    TabsSheet(tabs: tabs)
                 }
             }
             .alert("Gimme", isPresented: Binding(
@@ -157,6 +170,17 @@ struct BrowserView: View {
             .opacity(model.currentURL == nil ? 0.4 : 1)
             .accessibilityLabel("Download from this page")
             Spacer()
+            Button { sheet = .tabs } label: {
+                ZStack(alignment: .topTrailing) {
+                    Image(systemName: "square.on.square").font(.title3)
+                        .frame(width: 44, height: 44)
+                    Text("\(tabs.tabs.count)")
+                        .font(.caption2.weight(.bold)).foregroundStyle(.white)
+                        .padding(.horizontal, 5).padding(.vertical, 1)
+                        .background(accent, in: Capsule())
+                }
+            }
+            .accessibilityLabel("Tabs, \(tabs.tabs.count) open")
             barButton("bookmark", "Bookmarks", enabled: true) { sheet = .bookmarks }
             moreMenu
         }
@@ -185,6 +209,13 @@ struct BrowserView: View {
                                 addressText = ""
                             }
                         }
+                        Button { tabs.newTab() } label: {
+                            Label("New Tab", systemImage: "plus.square.on.square")
+                        }
+                        Button { tabs.close(model) } label: {
+                            Label("Close Tab", systemImage: "xmark.square")
+                        }
+                        Divider()
                         Button {
                             sheet = .history
                         } label: {
