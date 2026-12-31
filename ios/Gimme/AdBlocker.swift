@@ -22,9 +22,16 @@ enum AdBlocker {
         "exdynsrv.com", "magsrv.com", "realsrv.com", "tsyndicate.com", "trafficjunky.net",
     ]
 
+    private static let builtIn = Set(hosts)
+
     static func isAdHost(_ url: URL) -> Bool {
         guard let host = url.host?.lowercased() else { return false }
-        return hosts.contains { host == $0 || host.hasSuffix("." + $0) }
+        let labels = host.split(separator: ".")
+        guard labels.count > 1 else { return false }
+        return (0..<(labels.count - 1)).contains { index in
+            let domain = labels[index...].joined(separator: ".")
+            return builtIn.contains(domain) || listHosts.contains(domain)
+        }
     }
 
     /// Same website, ignoring subdomains: m.example.com == example.com.
@@ -41,31 +48,140 @@ enum AdBlocker {
         return parts.suffix(keep).joined(separator: ".")
     }
 
-    private static var rules: String {
-        var list: [[String: Any]] = hosts.map { host in
-            let escaped = host.replacingOccurrences(of: ".", with: "\\.")
-            return ["trigger": ["url-filter": "^https?://([^/:]+\\.)?\(escaped)([/:?#]|$)",
-                                "load-type": ["third-party"]],
-                    "action": ["type": "block"]]
-        }
-        list.append(["trigger": ["url-filter": ".*"],
-                     "action": ["type": "css-display-none",
-                                "selector": "ins.adsbygoogle, [id^='google_ads_'], [id^='div-gpt-ad'], .ad-banner, .adsbox, [class^='taboola'], .OUTBRAIN"]])
+    private static func blockRule(_ host: String) -> [String: Any] {
+        // Content blockers have no "|" in patterns; one bad rule drops them all.
+        let escaped = host.replacingOccurrences(of: ".", with: "\\.")
+        return ["trigger": ["url-filter": "^https?://([^/:]+\\.)?\(escaped)[:/]",
+                            "load-type": ["third-party"]],
+                "action": ["type": "block"]]
+    }
+
+    private static func json(_ list: [[String: Any]]) -> String {
         let data = (try? JSONSerialization.data(withJSONObject: list)) ?? Data()
         return String(decoding: data, as: UTF8.self)
     }
+
+    private static var rules: String {
+        var list = hosts.map(blockRule)
+        list.append(["trigger": ["url-filter": ".*"],
+                     "action": ["type": "css-display-none",
+                                "selector": "ins.adsbygoogle, [id^='google_ads_'], [id^='div-gpt-ad'], .ad-banner, .adsbox, [class^='taboola'], .OUTBRAIN"]])
+        return json(list)
+    }
+
+    // MARK: - Public filter lists (EasyList, uBlock Origin, Peter Lowe)
+
+    private static let sources = [
+        "https://easylist.to/easylist/easylist.txt",
+        "https://ublockorigin.github.io/uAssets/filters/filters.txt",
+        "https://pgl.yoyo.org/adservers/serverlist.php?hostformat=nohtml&showintro=0&mimetype=plaintext",
+    ]
+    private static let listID = "gimme-lists"
+    private static let webViews = NSHashTable<WKWebView>.weakObjects()
+    private static var updating = false
+
+    private static var cacheURL: URL {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("adhosts.txt")
+    }
+
+    private static var listHosts: Set<String> = {
+        let text = (try? String(contentsOf: cacheURL, encoding: .utf8)) ?? ""
+        return Set(text.split(separator: "\n").map(String.init))
+    }()
+
+    /// Fetches the lists again when the saved copy is over three days old.
+    private static func updateListsIfOld() {
+        let attributes = try? FileManager.default.attributesOfItem(atPath: cacheURL.path)
+        let saved = attributes?[.modificationDate] as? Date ?? .distantPast
+        guard !updating, Date().timeIntervalSince(saved) > 3 * 24 * 3600 else { return }
+        updating = true
+        Task.detached(priority: .utility) {
+            var blocked: Set<String> = []
+            var allowed: Set<String> = []
+            for source in sources {
+                guard let url = URL(string: source),
+                      let (data, response) = try? await URLSession.shared.data(from: url),
+                      (response as? HTTPURLResponse)?.statusCode == 200 else { continue }
+                parse(String(decoding: data, as: UTF8.self), &blocked, &allowed)
+            }
+            let found = Array(blocked.subtracting(allowed).prefix(60_000))
+            await MainActor.run { save(found) }
+        }
+    }
+
+    private static func save(_ found: [String]) {
+        // Offline or a broken download: keep what we had and try again later.
+        guard found.count > 500 else { updating = false; return }
+        WKContentRuleListStore.default().compileContentRuleList(
+            forIdentifier: listID, encodedContentRuleList: json(found.map(blockRule))
+        ) { list, _ in
+            DispatchQueue.main.async {
+                updating = false
+                guard list != nil else { return }
+                listHosts = Set(found)
+                try? FileManager.default.createDirectory(
+                    at: cacheURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try? found.joined(separator: "\n").write(to: cacheURL, atomically: true, encoding: .utf8)
+                for webView in webViews.allObjects { apply(to: webView) }
+            }
+        }
+    }
+
+    /// Keeps whole-domain rules only: "||host^" lines and bare host names.
+    private static func parse(_ text: String, _ blocked: inout Set<String>,
+                              _ allowed: inout Set<String>) {
+        let options: Set<String> = ["third-party", "3p", "popup", "popunder", "all",
+                                    "doc", "document", "important"]
+        let letters = Set("abcdefghijklmnopqrstuvwxyz0123456789.-")
+        func isHost(_ value: Substring) -> Bool {
+            value.contains(".") && !value.hasPrefix(".") && !value.hasSuffix(".")
+                && value.allSatisfy { letters.contains($0) }
+        }
+        for raw in text.split(whereSeparator: \.isNewline) {
+            var line = Substring(raw)
+            let exception = line.hasPrefix("@@")
+            if exception { line = line.dropFirst(2) }
+            if line.hasPrefix("||") {
+                line = line.dropFirst(2)
+                guard let end = line.firstIndex(of: "^") else { continue }
+                let host = line[..<end]
+                let rest = line[line.index(after: end)...]
+                guard isHost(host) else { continue }
+                if exception {
+                    allowed.insert(String(host))
+                } else if rest.isEmpty || (rest.hasPrefix("$")
+                    && rest.dropFirst().split(separator: ",").allSatisfy { options.contains(String($0)) }) {
+                    blocked.insert(String(host))
+                }
+            } else if !exception, isHost(line) {
+                blocked.insert(String(line))
+            }
+        }
+    }
+
+    // MARK: - Attaching to pages
 
     static func apply(to webView: WKWebView, completion: (() -> Void)? = nil) {
         let controller = webView.configuration.userContentController
         controller.removeAllContentRuleLists()
         webView.configuration.preferences.javaScriptCanOpenWindowsAutomatically = !isOn
+        webViews.add(webView)
         guard isOn else { completion?(); return }
+        updateListsIfOld()
         WKContentRuleListStore.default().compileContentRuleList(
-            forIdentifier: "gimme-adblock-4", encodedContentRuleList: rules
+            forIdentifier: "gimme-adblock-5", encodedContentRuleList: rules
         ) { list, _ in
             DispatchQueue.main.async {
                 if let list, isOn { controller.add(list) }
-                completion?()
+                WKContentRuleListStore.default().lookUpContentRuleList(
+                    forIdentifier: listID
+                ) { extra, _ in
+                    DispatchQueue.main.async {
+                        if let extra, isOn { controller.add(extra) }
+                        completion?()
+                    }
+                }
             }
         }
     }

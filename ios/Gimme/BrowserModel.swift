@@ -66,6 +66,9 @@ final class BrowserModel: NSObject, ObservableObject {
     private var isProvisional = false
     /// True for loads the app itself started (address bar, bookmarks).
     private var appLoad = false
+    /// A suspicious redirect we are letting run just far enough to see
+    /// whether it is a file (download it) or a web page (block it).
+    private var checkingRedirect = false
 
     /// Set by ContentView: starts the background download and switches tabs.
     var downloadHandler: ((URL, [String: String]) -> Void)?
@@ -459,7 +462,9 @@ extension BrowserModel: WKNavigationDelegate {
             if Self.downloadableExtensions.contains(ext) {
                 requestDownload(url: url)
             } else if AdBlocker.isOn, isPopup(url) {
-                block(url)
+                // Download buttons often open the file server in a new
+                // window: try it here, where only a file gets through.
+                if !AdBlocker.isAdHost(url) { webView.load(navigationAction.request) }
             } else if let openInNewTab {
                 openInNewTab(url)
             } else {
@@ -470,10 +475,15 @@ extension BrowserModel: WKNavigationDelegate {
         if navigationAction.targetFrame?.isMainFrame == true {
             let fromApp = appLoad
             appLoad = false
+            // Redirect hops of one already being checked stay checked.
+            if fromApp || !isProvisional { checkingRedirect = false }
             if AdBlocker.isOn, !fromApp, isForced(url, navigationAction.navigationType) {
-                decisionHandler(.cancel)
-                block(url)
-                return
+                if AdBlocker.isAdHost(url) {
+                    decisionHandler(.cancel)
+                    if navigationAction.navigationType == .linkActivated { blockedURL = url }
+                    return
+                }
+                checkingRedirect = true
             }
         }
         decisionHandler(.allow)
@@ -496,11 +506,6 @@ extension BrowserModel: WKNavigationDelegate {
         return !AdBlocker.isSameSite(page, url)
     }
 
-    private func block(_ url: URL) {
-        // Ad servers are dropped silently; anything else can be opened.
-        if !AdBlocker.isAdHost(url) { blockedURL = url }
-    }
-
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
         isProvisional = true
     }
@@ -513,6 +518,17 @@ extension BrowserModel: WKNavigationDelegate {
                  decidePolicyFor navigationResponse: WKNavigationResponse,
                  decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void) {
         let response = navigationResponse.response
+        if checkingRedirect, navigationResponse.isForMainFrame, let url = response.url {
+            checkingRedirect = false
+            decisionHandler(.cancel)
+            let type = response.mimeType?.lowercased() ?? ""
+            if type == "text/html" || type == "application/xhtml+xml" {
+                blockedURL = url
+            } else {
+                requestDownload(url: url)
+            }
+            return
+        }
         if let http = response as? HTTPURLResponse,
            let disposition = http.value(forHTTPHeaderField: "Content-Disposition"),
            disposition.lowercased().contains("attachment"),
@@ -539,6 +555,7 @@ extension BrowserModel: WKNavigationDelegate {
                  didFailProvisionalNavigation navigation: WKNavigation!,
                  withError error: Error) {
         isProvisional = false
+        checkingRedirect = false
         let nsError = error as NSError
         // -999 = cancelled (we intercepted it as a download, or user stopped).
         if nsError.code == NSURLErrorCancelled { return }
