@@ -58,6 +58,14 @@ final class BrowserModel: NSObject, ObservableObject {
     @Published var bookmarks: [Bookmark] = []
     @Published var history: [HistoryEntry] = []
     @Published var alertMessage: String?
+    /// A pop-up or forced redirect the ad blocker stopped.
+    @Published var blockedURL: URL?
+
+    /// True while a navigation we allowed is still waiting for its page,
+    /// so server redirects along the way are let through.
+    private var isProvisional = false
+    /// True for loads the app itself started (address bar, bookmarks).
+    private var appLoad = false
 
     /// Set by ContentView: starts the background download and switches tabs.
     var downloadHandler: ((URL, [String: String]) -> Void)?
@@ -151,7 +159,7 @@ final class BrowserModel: NSObject, ObservableObject {
         }
         if lower.hasPrefix("http://") || lower.hasPrefix("https://"),
            let url = URL(string: text) {
-            webView.load(URLRequest(url: url))
+            load(url: url)
             return
         }
         let looksLikeDomain = !text.contains(" ")
@@ -159,7 +167,7 @@ final class BrowserModel: NSObject, ObservableObject {
             && !text.hasPrefix(".")
             && !text.hasSuffix(".")
         if looksLikeDomain, let url = URL(string: "https://" + text) {
-            webView.load(URLRequest(url: url))
+            load(url: url)
             return
         }
         let engine = UserDefaults.standard.string(forKey: "gimmeSearchEngine") ?? "google"
@@ -169,11 +177,13 @@ final class BrowserModel: NSObject, ObservableObject {
         var components = URLComponents(string: base)
         components?.queryItems = [URLQueryItem(name: "q", value: text)]
         if let url = components?.url {
-            webView.load(URLRequest(url: url))
+            load(url: url)
         }
     }
 
     func load(url: URL) {
+        appLoad = true
+        blockedURL = nil
         webView.load(URLRequest(url: url))
     }
 
@@ -182,7 +192,7 @@ final class BrowserModel: NSObject, ObservableObject {
         desktopMode.toggle()
         webView.customUserAgent = desktopMode
             ? "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15"
-            : nil
+            : Self.userAgent
         webView.reload()
     }
     func findInPage(_ text: String) {
@@ -198,6 +208,7 @@ final class BrowserModel: NSObject, ObservableObject {
     func stop() { webView.stopLoading() }
 
     func goHome() {
+        appLoad = true
         webView.load(URLRequest(url: URL(string: "about:blank")!))
         currentURL = nil
         pageTitle = ""
@@ -420,7 +431,10 @@ extension BrowserModel: WKNavigationDelegate {
             && scheme != "data" && scheme != "blob" {
             // tel:, mailto:, App Store links, other apps: hand off to iOS.
             decisionHandler(.cancel)
-            UIApplication.shared.open(url)
+            // Ads bounce people into the App Store and other apps.
+            if !AdBlocker.isOn || navigationAction.navigationType == .linkActivated {
+                UIApplication.shared.open(url)
+            }
             return
         }
         // Link catcher: tapped file links download instead of navigating.
@@ -444,6 +458,8 @@ extension BrowserModel: WKNavigationDelegate {
             decisionHandler(.cancel)
             if Self.downloadableExtensions.contains(ext) {
                 requestDownload(url: url)
+            } else if AdBlocker.isOn, isPopup(url) {
+                block(url)
             } else if let openInNewTab {
                 openInNewTab(url)
             } else {
@@ -451,7 +467,46 @@ extension BrowserModel: WKNavigationDelegate {
             }
             return
         }
+        if navigationAction.targetFrame?.isMainFrame == true {
+            let fromApp = appLoad
+            appLoad = false
+            if AdBlocker.isOn, !fromApp, isForced(url, navigationAction.navigationType) {
+                decisionHandler(.cancel)
+                block(url)
+                return
+            }
+        }
         decisionHandler(.allow)
+    }
+
+    /// A new window pointing at another website.
+    private func isPopup(_ url: URL) -> Bool {
+        if AdBlocker.isAdHost(url) { return true }
+        guard let page = webView.url, page.host != nil else { return false }
+        return !AdBlocker.isSameSite(page, url)
+    }
+
+    /// The page sending you somewhere you didn't ask to go.
+    private func isForced(_ url: URL, _ type: WKNavigationType) -> Bool {
+        if AdBlocker.isAdHost(url) { return true }
+        // Taps, forms, back and reload are yours; .other is scripts.
+        guard type == .other, !isProvisional,
+              let page = webView.url, page.host != nil, url.host != nil
+        else { return false }
+        return !AdBlocker.isSameSite(page, url)
+    }
+
+    private func block(_ url: URL) {
+        // Ad servers are dropped silently; anything else can be opened.
+        if !AdBlocker.isAdHost(url) { blockedURL = url }
+    }
+
+    func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+        isProvisional = true
+    }
+
+    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        isProvisional = false
     }
 
     func webView(_ webView: WKWebView,
@@ -483,6 +538,7 @@ extension BrowserModel: WKNavigationDelegate {
     func webView(_ webView: WKWebView,
                  didFailProvisionalNavigation navigation: WKNavigation!,
                  withError error: Error) {
+        isProvisional = false
         let nsError = error as NSError
         // -999 = cancelled (we intercepted it as a download, or user stopped).
         if nsError.code == NSURLErrorCancelled { return }
@@ -500,9 +556,7 @@ extension BrowserModel: WKUIDelegate {
                  createWebViewWith configuration: WKWebViewConfiguration,
                  for navigationAction: WKNavigationAction,
                  windowFeatures: WKWindowFeatures) -> WKWebView? {
-        if navigationAction.targetFrame == nil, let url = navigationAction.request.url {
-            if let openInNewTab { openInNewTab(url) } else { webView.load(navigationAction.request) }
-        }
+        // New windows are handled in decidePolicyFor.
         return nil
     }
 

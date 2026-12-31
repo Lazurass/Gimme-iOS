@@ -13,23 +13,24 @@ private enum BrowserSheet: Identifiable {
     case media([MediaItem])
     case bookmarks
     case history
-    case tabs
 
     var id: String {
         switch self {
         case .media: return "media"
         case .bookmarks: return "bookmarks"
         case .history: return "history"
-        case .tabs: return "tabs"
         }
     }
 }
 
 struct BrowserView: View {
     @ObservedObject var tabs: BrowserTabs
+    @State private var showingTabs = false
+
     var body: some View {
-        BrowserTabView(model: tabs.current, tabs: tabs)
+        BrowserTabView(model: tabs.current, tabs: tabs, onShowTabs: { showingTabs = true })
             .id(tabs.current.tabID)
+            .sheet(isPresented: $showingTabs) { TabsSheet(tabs: tabs) }
     }
 }
 
@@ -37,6 +38,8 @@ private struct BrowserTabView: View {
     @Environment(\.gimmeAccent) private var accent
     @ObservedObject var model: BrowserModel
     @ObservedObject var tabs: BrowserTabs
+    let onShowTabs: () -> Void
+    @AppStorage("gimmeAdBlock") private var adBlock = true
 
     @State private var addressText = ""
     @State private var sheet: BrowserSheet?
@@ -73,8 +76,19 @@ private struct BrowserTabView: View {
                         startPage
                     }
                 }
+                if let blocked = model.blockedURL {
+                    blockedBanner(blocked)
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
                 bottomBar
             }
+            .animation(.spring(response: 0.35, dampingFraction: 0.85), value: model.blockedURL)
+            .task(id: model.blockedURL) {
+                guard model.blockedURL != nil else { return }
+                try? await Task.sleep(for: .seconds(5))
+                if !Task.isCancelled { model.blockedURL = nil }
+            }
+            .onChange(of: adBlock) { _, _ in tabs.applyAdBlocker() }
             .navigationTitle(model.pageTitle.isEmpty ? "Gimme" : model.pageTitle)
             .navigationBarTitleDisplayMode(.inline)
             .sheet(item: $sheet) { sheet in
@@ -89,8 +103,6 @@ private struct BrowserTabView: View {
                     BookmarksSheet(model: model)
                 case .history:
                     HistorySheet(model: model)
-                case .tabs:
-                    TabsSheet(tabs: tabs)
                 }
             }
             .alert("Gimme", isPresented: Binding(
@@ -148,6 +160,25 @@ private struct BrowserTabView: View {
         .padding(.vertical, 6)
     }
 
+    private func blockedBanner(_ url: URL) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: "shield.lefthalf.filled").foregroundStyle(accent)
+            Text("Blocked \(url.host ?? "a pop-up")")
+                .font(.subheadline)
+                .lineLimit(1)
+            Spacer(minLength: 0)
+            Button("Open") {
+                model.blockedURL = nil
+                tabs.newTab(url: url)
+            }
+            .font(.subheadline.weight(.semibold))
+        }
+        .padding(.horizontal, 16)
+        .frame(height: 48)
+        .background(Color.primary.opacity(0.08), in: Capsule())
+        .padding(.horizontal, 14)
+    }
+
     private var bottomBar: some View {
         HStack {
             barButton("chevron.left", "Back", enabled: model.canGoBack) { model.goBack() }
@@ -170,7 +201,7 @@ private struct BrowserTabView: View {
             .opacity(model.currentURL == nil ? 0.4 : 1)
             .accessibilityLabel("Download from this page")
             Spacer()
-            Button { sheet = .tabs } label: {
+            Button { onShowTabs() } label: {
                 ZStack(alignment: .topTrailing) {
                     Image(systemName: "square.on.square").font(.title3)
                         .frame(width: 44, height: 44)
@@ -199,6 +230,7 @@ private struct BrowserTabView: View {
 
     private var moreMenu: some View {
                     Menu {
+                        Toggle("Block ads and redirects", isOn: $adBlock)
                         if model.currentURL != nil {
                             Button(model.isCurrentPageBookmarked ? "Remove bookmark" : "Add bookmark",
                                    systemImage: model.isCurrentPageBookmarked ? "star.fill" : "star") {

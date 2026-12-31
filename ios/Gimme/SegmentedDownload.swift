@@ -31,6 +31,7 @@ final class SegmentedProbe: NSObject, URLSessionDataDelegate {
         request.cachePolicy = .reloadIgnoringLocalCacheData
         request.allowsCellularAccess = allowCellular
         request.setValue("bytes=0-0", forHTTPHeaderField: "Range")
+        request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
         for (key, value) in record.headers where key.lowercased() != "range" {
             request.setValue(value, forHTTPHeaderField: key)
         }
@@ -128,6 +129,8 @@ final class SegmentedDownload: NSObject, URLSessionDataDelegate {
     private var segmentIndexByTask: [ObjectIdentifier: Int] = [:] // task -> segment
     private var retryCounts: [Int: Int] = [:]
     private var retryAfterByTask: [ObjectIdentifier: TimeInterval] = [:]
+    /// Tasks the server turned away (too many connections).
+    private var refused: Set<ObjectIdentifier> = []
     private var stopped = false // paused / cancelled / finished / failed
     private var lastProgressReport = Date.distantPast
     private let lock = NSLock()
@@ -244,6 +247,7 @@ final class SegmentedDownload: NSObject, URLSessionDataDelegate {
         request.allowsCellularAccess = allowCellular
         request.setValue("bytes=\(segment.nextOffset)-\(segment.end)",
                          forHTTPHeaderField: "Range")
+        request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
         for (key, value) in record.headers where key.lowercased() != "range" {
             request.setValue(value, forHTTPHeaderField: key)
         }
@@ -338,7 +342,10 @@ final class SegmentedDownload: NSObject, URLSessionDataDelegate {
             fail("Unexpected response from server.")
             return
         }
-        if http.statusCode == 429 || http.statusCode == 503 {
+        // Some hosts answer 403 to extra connections while the others work.
+        let extra = http.statusCode == 403 && state.bytesDownloaded > 0 && tasks.count > 1
+        if http.statusCode == 429 || http.statusCode == 503 || extra {
+            refused.insert(ObjectIdentifier(dataTask))
             if let retryAfter = http.value(forHTTPHeaderField: "Retry-After"),
                let seconds = TimeInterval(retryAfter.trimmingCharacters(in: .whitespaces)) {
                 retryAfterByTask[ObjectIdentifier(dataTask)] = min(max(seconds, 1), 120)
@@ -384,6 +391,7 @@ final class SegmentedDownload: NSObject, URLSessionDataDelegate {
         }
         segment.downloaded += Int64(chunk.count)
         state.segments[index] = segment
+        retryCounts[index] = nil // only count failures in a row
         reportProgress()
         // A shortened (split) segment must stop before the server's range end.
         if segment.isComplete { dataTask.cancel() }
@@ -395,7 +403,15 @@ final class SegmentedDownload: NSObject, URLSessionDataDelegate {
         else { return }
         tasks[index] = nil
         let retryAfter = retryAfterByTask.removeValue(forKey: ObjectIdentifier(task))
+        let wasRefused = refused.remove(ObjectIdentifier(task)) != nil
         guard !stopped else { return }
+
+        if wasRefused {
+            // Carry on with fewer connections: whichever finishes next picks
+            // this range up. Only wait and retry if none are left.
+            if tasks.isEmpty { scheduleRetry(index, after: retryAfter ?? 3) }
+            return
+        }
 
         if state.segments[index].isComplete {
             retryCounts[index] = nil
@@ -412,7 +428,10 @@ final class SegmentedDownload: NSObject, URLSessionDataDelegate {
         if let error {
             let nsError = error as NSError
             // Our own cancels for 429/503 arrive as NSURLErrorCancelled.
-            let retryable = retryAfter != nil
+            let retryable = nsError.code == NSURLErrorSecureConnectionFailed
+                || nsError.code == NSURLErrorDNSLookupFailed
+                || nsError.code == NSURLErrorCannotFindHost
+                || nsError.code == NSURLErrorNotConnectedToInternet
                 || nsError.code == NSURLErrorTimedOut
                 || nsError.code == NSURLErrorNetworkConnectionLost
                 || nsError.code == NSURLErrorCannotConnectToHost

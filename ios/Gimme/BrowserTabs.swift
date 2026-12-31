@@ -23,10 +23,7 @@ final class BrowserTabs: ObservableObject {
             current.alertMessage = "Close a tab first (\(Self.limit) is the most)."
             return
         }
-        let model = BrowserModel()
-        model.downloadHandler = downloadHandler
-        model.magnetHandler = magnetHandler
-        model.openInNewTab = { [weak self] in self?.newTab(url: $0) }
+        let model = makeTab()
         if let url { model.load(url: url) }
         tabs.append(model)
         currentIndex = tabs.count - 1
@@ -43,6 +40,14 @@ final class BrowserTabs: ObservableObject {
         }
     }
 
+    private func makeTab() -> BrowserModel {
+        let model = BrowserModel()
+        model.downloadHandler = downloadHandler
+        model.magnetHandler = magnetHandler
+        model.openInNewTab = { [weak self] in self?.newTab(url: $0) }
+        return model
+    }
+
     func select(_ model: BrowserModel) {
         guard let index = tabs.firstIndex(where: { $0 === model }) else { return }
         model.refreshLists()
@@ -53,9 +58,9 @@ final class BrowserTabs: ObservableObject {
         guard let index = tabs.firstIndex(where: { $0 === model }) else { return }
         model.webView.stopLoading()
         if tabs.count == 1 {
-            tabs = []
+            // Swap in the new tab in one step: the list is never empty.
+            tabs = [makeTab()]
             currentIndex = 0
-            newTab()
             return
         }
         let selected = current
