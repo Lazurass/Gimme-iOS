@@ -425,6 +425,9 @@ extension BrowserModel: WKNavigationDelegate {
             return
         }
         let scheme = url.scheme?.lowercased() ?? ""
+        #if DEBUG
+        print("[GimmeBrowser] NAV action type=\(navigationAction.navigationType.rawValue) main=\(navigationAction.targetFrame?.isMainFrame.description ?? "nil") popup=\(navigationAction.targetFrame == nil) download=\(navigationAction.shouldPerformDownload) host=\(url.host ?? "nil") path=\(url.path)")
+        #endif
         if scheme == "magnet" {
             decisionHandler(.cancel)
             magnetHandler?(url.absoluteString)
@@ -518,6 +521,9 @@ extension BrowserModel: WKNavigationDelegate {
                  decidePolicyFor navigationResponse: WKNavigationResponse,
                  decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void) {
         let response = navigationResponse.response
+        #if DEBUG
+        print("[GimmeBrowser] NAV response main=\(navigationResponse.isForMainFrame) mime=\(response.mimeType ?? "nil") canShow=\(navigationResponse.canShowMIMEType) host=\(response.url?.host ?? "nil") status=\((response as? HTTPURLResponse)?.statusCode ?? -1)")
+        #endif
         if checkingRedirect, navigationResponse.isForMainFrame, let url = response.url {
             checkingRedirect = false
             decisionHandler(.cancel)
@@ -574,6 +580,9 @@ extension BrowserModel: WKUIDelegate {
                  for navigationAction: WKNavigationAction,
                  windowFeatures: WKWindowFeatures) -> WKWebView? {
         // New windows are handled in decidePolicyFor.
+        #if DEBUG
+        print("[GimmeBrowser] UI createWebView popup host=\(navigationAction.request.url?.host ?? "nil") type=\(navigationAction.navigationType.rawValue) targetFrameNil=\(navigationAction.targetFrame == nil)")
+        #endif
         return nil
     }
 
