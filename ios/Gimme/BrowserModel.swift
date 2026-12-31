@@ -520,7 +520,7 @@ extension BrowserModel: WKNavigationDelegate {
         }
         // Link catcher: tapped file links download instead of navigating.
         let tappedExt = (url.lastPathComponent as NSString).pathExtension.lowercased()
-        let catchExts: Set<String> = ["zip","rar","7z","tar","gz","bz2","xz","dmg","iso","apk","ipa","epub","exe","msi","bin","mp4","mkv","webm","mp3","flac"]
+        let catchExts: Set<String> = ["zip","rar","7z","tar","gz","bz2","xz","dmg","iso","apk","ipa","epub","exe","msi","bin"]
         if navigationAction.navigationType == .linkActivated,
            navigationAction.targetFrame?.isMainFrame == true,
            catchExts.contains(tappedExt) {
