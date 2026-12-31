@@ -10,7 +10,7 @@ struct SettingsView: View {
     @AppStorage("gimmeAppColor") private var appColorRaw = GimmeAppColor.purple.rawValue
     @AppStorage("gimmeColorScheme") private var colorSchemeRaw = "system"
     @StateObject private var keepAlive = KeepAliveManager.shared
-    @AppStorage("gimmeThreads") private var threads = 4
+    @AppStorage("gimmeThreads") private var threads = 8
     @State private var showingFolderPicker = false
     @State private var showingWifiTransfer = false
     @State private var showingThemes = false

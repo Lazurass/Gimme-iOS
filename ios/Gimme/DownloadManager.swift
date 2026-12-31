@@ -151,7 +151,7 @@ final class DownloadManager: NSObject, ObservableObject {
         // Cellular is enforced per-request so the setting can change live.
         config.allowsCellularAccess = true
         // "Download threads" setting; read once at launch (Settings notes this).
-        let storedThreads = defaults.object(forKey: "gimmeThreads") as? Int ?? 4
+        let storedThreads = defaults.object(forKey: "gimmeThreads") as? Int ?? 8
         if storedThreads > 0 {
             config.httpMaximumConnectionsPerHost = min(16, storedThreads)
         } // 0 = Auto: leave the system default
@@ -491,6 +491,7 @@ final class DownloadManager: NSObject, ObservableObject {
     /// Manual override: start a scheduled download right now.
     func startNow(_ record: DownloadRecord) {
         scheduleOverrideIDs.insert(record.id)
+        update(record.id) { $0.afterID = nil }
         if record.state == .scheduled || record.state == .paused {
             update(record.id) {
                 $0.state = .queued
@@ -870,6 +871,67 @@ final class DownloadManager: NSObject, ObservableObject {
         return "\(format(scheduleStartMinutes))–\(format(scheduleEndMinutes))"
     }
 
+    // MARK: - Order and link updates
+
+    /// The unfinished download this one is waiting for, if any.
+    func waitingOn(_ record: DownloadRecord) -> DownloadRecord? {
+        guard let id = record.afterID else { return nil }
+        return records.first { $0.id == id && $0.state != .completed }
+    }
+
+    /// Unfinished downloads this one may wait for (no loops).
+    func canFollow(_ record: DownloadRecord) -> [DownloadRecord] {
+        records.filter { other in
+            guard other.id != record.id, other.state != .completed else { return false }
+            var next: DownloadRecord? = other
+            var steps = 0
+            while let current = next, steps <= records.count {
+                if current.afterID == record.id { return false }
+                next = records.first { $0.id == current.afterID }
+                steps += 1
+            }
+            return true
+        }
+    }
+
+    func setStart(_ record: DownloadRecord, after other: DownloadRecord?) {
+        update(record.id) { $0.afterID = other?.id }
+        save()
+        guard other != nil, record.state == .downloading else {
+            startNextIfNeeded()
+            return
+        }
+        pause(record)
+        // Pausing writes resume data asynchronously; queue it again after.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
+            guard let self,
+                  let current = self.records.first(where: { $0.id == record.id }) else { return }
+            self.resume(current)
+        }
+    }
+
+    /// Swap in a fresh link for a paused or failed download. Multi-connection
+    /// downloads keep their progress; single-connection ones start over.
+    @discardableResult
+    func updateLink(_ record: DownloadRecord, to text: String) -> Bool {
+        let link = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard record.state == .paused || record.state == .failed,
+              let url = URL(string: link), url.host != nil,
+              url.scheme?.lowercased() == "http" || url.scheme?.lowercased() == "https"
+        else { return false }
+        try? FileManager.default.removeItem(at: resumeDataFile(for: record.id))
+        update(record.id) {
+            $0.urlString = url.absoluteString
+            $0.errorMessage = nil
+            $0.state = .queued
+            if $0.segmentState == nil { $0.bytesDownloaded = 0 }
+        }
+        save()
+        startNextIfNeeded()
+        updateBadge()
+        return true
+    }
+
     // MARK: - Queue engine (main queue only)
 
     private func startNextIfNeeded() {
@@ -900,7 +962,7 @@ final class DownloadManager: NSObject, ObservableObject {
         var slots = maxSimultaneous - running
         guard slots > 0 else { return }
         // Oldest queued first.
-        let queued = records.filter { $0.state == .queued }
+        let queued = records.filter { $0.state == .queued && waitingOn($0) == nil }
             .sorted { $0.createdAt < $1.createdAt }
         for record in queued {
             guard slots > 0 else { break }
@@ -912,7 +974,7 @@ final class DownloadManager: NSObject, ObservableObject {
 
     /// Connections-per-file setting; Auto (0) means 8 for segmented.
     private var segmentedConnectionsSetting: Int {
-        let stored = UserDefaults.standard.object(forKey: "gimmeThreads") as? Int ?? 4
+        let stored = UserDefaults.standard.object(forKey: "gimmeThreads") as? Int ?? 8
         return stored == 0 ? 8 : min(16, max(1, stored))
     }
 
@@ -940,7 +1002,7 @@ final class DownloadManager: NSObject, ObservableObject {
         // range probe decides; anything unsuitable falls back to the
         // background single-connection session.
         let connections = segmentedConnectionsSetting
-        let knownSmall = record.totalBytes > 0 && record.totalBytes <= 8 * 1024 * 1024
+        let knownSmall = record.totalBytes > 0 && record.totalBytes <= 2 * 1024 * 1024
         let hasResumeData = FileManager.default.fileExists(
             atPath: resumeDataFile(for: record.id).path)
         if connections > 1, !knownSmall, !hasResumeData, record.url != nil {
@@ -959,7 +1021,7 @@ final class DownloadManager: NSObject, ObservableObject {
                       current.state == .downloading else { return }
                 switch outcome {
                 case .segmented(let total, let responseFilename, let mimeType)
-                    where total > 8 * 1024 * 1024:
+                    where total > 2 * 1024 * 1024:
                     if total - current.bytesDownloaded > self.freeSpace() {
                         self.update(record.id) {
                             $0.state = .failed
@@ -1346,14 +1408,15 @@ final class DownloadManager: NSObject, ObservableObject {
         guard let record = records.first(where: { $0.id == id }),
               record.state == .downloading else { return }
         // Server ignored Range (HTTP 200 full file): fall back single.
-        if message.contains("HTTP 200") || message.contains("HTTP 403") || message.contains("HTTP 410") {
+        let expired = message.contains("HTTP 403") || message.contains("HTTP 410")
+        if message.contains("HTTP 200") || (expired && record.bytesDownloaded == 0) {
             update(id) { $0.segmentState = nil; $0.bytesDownloaded = 0; $0.errorMessage = nil }
             if let fresh = records.first(where: { $0.id == id }) { _ = startBackgroundTask(for: fresh) }
             save(); return
         }
         update(id) {
             $0.state = .failed
-            $0.errorMessage = message.contains("HTTP 403") ? "Link expired or blocked (403). Reopen the page and download again." : message
+            $0.errorMessage = expired ? "Link expired (403). Use Update link to continue." : message
         }
         notify(title: "Download failed", body: record.filename, id: id)
         save()

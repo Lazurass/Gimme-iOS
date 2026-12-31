@@ -11,6 +11,8 @@ struct HomeView: View {
     @Environment(\.gimmeAccent) private var accent
     @EnvironmentObject private var manager: DownloadManager
 
+    @State private var linkRecord: DownloadRecord?
+    @State private var linkText = ""
     @State private var showingAdd = false
     @State private var pendingInput: String?
     @State private var pendingTab: AppTab?
@@ -37,28 +39,26 @@ struct HomeView: View {
     var body: some View {
         VStack(spacing: 0) {
             header
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 18) {
-                    if !active.isEmpty {
-                        heading("NOW")
-                        ForEach(active) { activeRow($0).transition(rowTransition) }
+            GeometryReader { space in
+                // Wide screens (unfolded iPhone Duo, iPad): two columns.
+                if space.size.width > 600 && !manager.records.isEmpty {
+                    HStack(alignment: .top, spacing: 0) {
+                        column { nowList }
+                        column { savedList }
                     }
-                    if !saved.isEmpty {
-                        heading("SAVED")
-                        ForEach(saved) { savedRow($0).transition(rowTransition) }
-                    }
-                    if manager.records.isEmpty {
-                        Text("Nothing here yet.\nTap + to add a download.")
-                            .multilineTextAlignment(.center)
-                            .foregroundStyle(.secondary)
-                            .frame(maxWidth: .infinity)
-                            .padding(.top, 120)
+                } else {
+                    column {
+                        nowList
+                        savedList
+                        if manager.records.isEmpty {
+                            Text("Nothing here yet.\nTap + to add a download.")
+                                .multilineTextAlignment(.center)
+                                .foregroundStyle(.secondary)
+                                .frame(maxWidth: .infinity)
+                                .padding(.top, 120)
+                        }
                     }
                 }
-                .padding(.horizontal, 22)
-                .padding(.vertical, 12)
-                .animation(reduceMotion ? nil : .spring(response: 0.4, dampingFraction: 0.85),
-                           value: active.map(\.id) + saved.map(\.id))
             }
             Button { showingAdd = true } label: {
                 Image(systemName: "plus")
@@ -90,11 +90,36 @@ struct HomeView: View {
             }
         }
         .sheet(item: $shareItem) { ShareSheet(url: $0.url) }
+        .updateLinkAlert($linkRecord, text: $linkText, manager: manager)
         .alert("Gimme", isPresented: Binding(
             get: { message != nil }, set: { if !$0 { message = nil } })) {
             Button("OK", role: .cancel) {}
         } message: {
             Text(message ?? "")
+        }
+    }
+
+    private func column<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 18) { content() }
+                .padding(.horizontal, 22)
+                .padding(.vertical, 12)
+                .animation(reduceMotion ? nil : .spring(response: 0.4, dampingFraction: 0.85),
+                           value: active.map(\.id) + saved.map(\.id))
+        }
+    }
+
+    @ViewBuilder private var nowList: some View {
+        if !active.isEmpty {
+            heading("NOW")
+            ForEach(active) { activeRow($0).transition(rowTransition) }
+        }
+    }
+
+    @ViewBuilder private var savedList: some View {
+        if !saved.isEmpty {
+            heading("SAVED")
+            ForEach(saved) { savedRow($0).transition(rowTransition) }
         }
     }
 
@@ -151,12 +176,17 @@ struct HomeView: View {
                 .accessibilityLabel(record.isActive ? "Pause" : "Resume")
         }
         .contextMenu {
+            OrderAndLinkMenu(record: record) {
+                linkText = copiedWebLink()
+                linkRecord = record
+            }
             Button("Delete", systemImage: "trash", role: .destructive) { manager.delete(record) }
         }
     }
 
     private func status(_ record: DownloadRecord) -> String {
         guard record.state == .downloading else {
+            if let other = manager.waitingOn(record) { return "Starts after \(other.filename)" }
             return record.errorMessage ?? record.state.label
         }
         let speed = Format.speed(manager.speeds[record.id] ?? 0)

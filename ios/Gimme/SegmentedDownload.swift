@@ -257,11 +257,24 @@ final class SegmentedDownload: NSObject, URLSessionDataDelegate {
             // hop back onto the serial queue to relaunch.
             DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + delay) {
                 self?.queue.addOperation {
-                    guard let self, !self.stopped else { return }
+                    guard let self, !self.stopped, self.tasks[index] == nil else { return }
                     self.launchSegment(index)
                 }
             }
         }
+    }
+
+    /// A connection went idle: give it the second half of the biggest
+    /// unfinished range, so one slow connection can't hold up the file.
+    private func splitLargestSegment() {
+        func left(_ i: Int) -> Int64 { state.segments[i].length - state.segments[i].downloaded }
+        guard let slow = tasks.keys.max(by: { left($0) < left($1) }),
+              left(slow) > 2 * 1024 * 1024 else { return }
+        let old = state.segments[slow]
+        let middle = old.nextOffset + left(slow) / 2
+        state.segments[slow].end = middle - 1
+        state.segments.append(DownloadSegment(start: middle, end: old.end, downloaded: 0))
+        launchSegment(state.segments.count - 1)
     }
 
     private func reportProgress(force: Bool = false) {
@@ -330,6 +343,12 @@ final class SegmentedDownload: NSObject, URLSessionDataDelegate {
             return
         }
         if let range = http.value(forHTTPHeaderField: "Content-Range"),
+           let total = SegmentedProbe.totalFromContentRange(range), total != state.totalBytes {
+            completionHandler(.cancel)
+            fail("That link is a different file (size doesn't match).")
+            return
+        }
+        if let range = http.value(forHTTPHeaderField: "Content-Range"),
            let start = SegmentedProbe.startFromContentRange(range),
            start != state.segments[index].nextOffset {
             completionHandler(.cancel)
@@ -357,6 +376,8 @@ final class SegmentedDownload: NSObject, URLSessionDataDelegate {
         segment.downloaded += Int64(chunk.count)
         state.segments[index] = segment
         reportProgress()
+        // A shortened (split) segment must stop before the server's range end.
+        if segment.isComplete { dataTask.cancel() }
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask,
@@ -374,6 +395,8 @@ final class SegmentedDownload: NSObject, URLSessionDataDelegate {
                 finish()
             } else if let next = state.segments.indices.first(where: { !state.segments[$0].isComplete && tasks[$0] == nil }) {
                 launchSegment(next)
+            } else {
+                splitLargestSegment()
             }
             return
         }

@@ -43,6 +43,7 @@ struct SetupView: View {
             }
             .foregroundStyle(.white)
             .padding(24)
+            .frame(maxWidth: 500)
         }
         .onAppear {
             withAnimation(.easeOut(duration: 0.6)) { appeared = true }

@@ -62,6 +62,7 @@ struct ContentView: View {
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage("gimmeClipboardWatcher") private var clipboardWatcher = true
     @State private var clipboardLink: String?
+    @State private var browserFile: (url: URL, headers: [String: String])?
     @StateObject private var social = SocialCoordinator()
     @StateObject private var store = StoreManager()
     @State private var pendingDuplicate: (url: URL, headers: [String: String], name: String)?
@@ -165,10 +166,8 @@ struct ContentView: View {
             browser.downloadHandler = { url, headers in
                 if SocialExtractor.isSocialPage(url) {
                     social.handle(url)
-                } else if let duplicate = manager.findDuplicate(url: url) {
-                    pendingDuplicate = (url, headers, duplicate.filename)
-                } else if manager.addDownload(url: url, headers: headers) {
-                    selectedTab = .downloads
+                } else {
+                    browserFile = (url, headers)
                 }
             }
             browser.magnetHandler = { magnet in
@@ -176,6 +175,25 @@ struct ContentView: View {
                     selectedTab = .torrent
                 }
             }
+        }
+        .alert("Direct link", isPresented: Binding(
+            get: { browserFile != nil },
+            set: { if !$0 { browserFile = nil } })) {
+            Button("Download") {
+                guard let file = browserFile else { return }
+                if let duplicate = manager.findDuplicate(url: file.url) {
+                    // Let this alert close before asking about the duplicate.
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+                        pendingDuplicate = (file.url, file.headers, duplicate.filename)
+                    }
+                } else if manager.addDownload(url: file.url, headers: file.headers) {
+                    selectedTab = .downloads
+                }
+            }
+            Button("Copy link") { UIPasteboard.general.string = browserFile?.url.absoluteString }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(browserFile?.url.absoluteString ?? "")
         }
         .onOpenURL { url in
             handleIncoming(url)

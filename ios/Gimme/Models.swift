@@ -63,6 +63,8 @@ struct DownloadRecord: Identifiable, Codable, Equatable {
     var archiveMode: String?
     /// Folder a stream-extract is writing into (resume + cleanup).
     var extractedPath: String?
+    /// Don't start until this other download has finished.
+    var afterID: UUID?
 
     var url: URL? { URL(string: urlString) }
 

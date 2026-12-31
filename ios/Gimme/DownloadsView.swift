@@ -30,6 +30,8 @@ struct DownloadsView: View {
     @Environment(\.gimmeAccent) private var accent
     @EnvironmentObject private var manager: DownloadManager
 
+    @State private var linkRecord: DownloadRecord?
+    @State private var linkText = ""
     @State private var searchText = ""
     @State private var sort: DownloadSort = .newest
     @State private var filter: TransferFilter = .all
@@ -132,6 +134,7 @@ struct DownloadsView: View {
                     .padding()
                 }
             }
+            .updateLinkAlert($linkRecord, text: $linkText, manager: manager)
             .sheet(item: $shareItem) { item in
                 ShareSheet(url: item.url)
             }
@@ -325,7 +328,9 @@ struct DownloadsView: View {
         case .downloading:
             let speed = Format.speed(manager.speeds[record.id] ?? 0)
             return "\(Format.bytes(record.bytesDownloaded)) \(speed)"
-        default: return record.state.label
+        default:
+            if let other = manager.waitingOn(record) { return "Starts after \(other.filename)" }
+            return record.state.label
         }
     }
 
@@ -479,6 +484,10 @@ struct DownloadsView: View {
                 } label: {
                     Label("Retry", systemImage: "arrow.clockwise.circle")
                 }
+            }
+            OrderAndLinkMenu(record: record) {
+                linkText = copiedWebLink()
+                linkRecord = record
             }
             Button {
                 UIPasteboard.general.string = record.urlString
