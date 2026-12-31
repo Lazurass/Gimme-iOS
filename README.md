@@ -2,12 +2,11 @@
 
 <h1 align="center">Gimme - iOS Downloader</h1>
 
-<p align="center">Browse anything, tap <b>Download</b>, keep the file. Background downloads, torrents, ZIP stream-extract.</p>
+<p align="center">Gimme is a native iOS downloader. Browse any site in the built-in browser, tap Download, and keep files downloading in the background. Features include torrents, segmented downloads, ZIP stream-extraction, a built-in library, and much more.</p>
 
 <p align="center"><a href="https://github.com/Lazurass/Gimme-iOS/releases">Releases</a> · <a href="https://github.com/Lazurass/Gimme-iOS/issues">Issues</a></p>
 
-A native iOS background downloader with a Liquid Glass interface (neutral
-black/white/gray, purple accent). Browse any site in the built-in browser,
+A native iOS background downloader with a clean purple interface. Browse any site in the built-in browser,
 tap **Download**, and the file keeps downloading in the background — even if
 you leave the app or iOS kills it. Finished files land in the **Library**
 tab and in the Files app (Gimme → Downloads, or a folder you pick).
@@ -19,12 +18,7 @@ Six icon-only tabs: Browser, Downloads, Library, Store, Torrent, Settings.
   search for plain queries), back/forward/reload/stop, loading progress,
   bookmarks, history (last 100 pages), start page, long-press a link →
   **Download Link** / Copy Link.
- Settings has an **App Color**
-  picker (Blue / Purple / Green / Orange / Pink accent, Purple default), an
-  **Appearance** style picker (**Liquid Glass** default, **Dark**, **Light**,
-  **Purple** solid surfaces), and a Dark / Light / System color-scheme
-  control (Dark/Light styles force their scheme; Liquid Glass and Purple
-  follow the segmented choice). All persisted and applied immediately.
+- **Themes** — clean purple UI plus theme picker in Settings.
 - **Social downloads** — paste or share a **YouTube, TikTok, Instagram,
   X, or Facebook** post link (or tap Download while browsing one) and
   Gimme resolves it to a quality picker: progressive + higher video-only
