@@ -60,6 +60,7 @@ final class BrowserModel: NSObject, ObservableObject {
     @Published var alertMessage: String?
     /// A pop-up or forced redirect the ad blocker stopped.
     @Published var blockedURL: URL?
+    @Published var downloadActionURL: URL?
 
     /// True while a navigation we allowed is still waiting for its page,
     /// so server redirects along the way are let through.
@@ -313,6 +314,10 @@ final class BrowserModel: NSObject, ObservableObject {
 
     // MARK: - Downloading from the browser
 
+    func presentDownloadActions(for url: URL) {
+        DispatchQueue.main.async { self.downloadActionURL = url }
+    }
+
     /// Entry point for every browser-triggered download. Attaches the site's
     /// cookies, the current page as Referer, and the browser User-Agent so
     /// logged-in / hotlink-protected files still download in the background.
@@ -450,12 +455,12 @@ extension BrowserModel: WKNavigationDelegate {
            navigationAction.targetFrame?.isMainFrame == true,
            catchExts.contains(tappedExt) {
             decisionHandler(.cancel)
-            requestDownload(url: url)
+            presentDownloadActions(for: url)
             return
         }
         if navigationAction.shouldPerformDownload {
             decisionHandler(.cancel)
-            requestDownload(url: url)
+            presentDownloadActions(for: url)
             return
         }
         if navigationAction.targetFrame == nil {
@@ -463,7 +468,7 @@ extension BrowserModel: WKNavigationDelegate {
             let ext = (url.lastPathComponent as NSString).pathExtension.lowercased()
             decisionHandler(.cancel)
             if Self.downloadableExtensions.contains(ext) {
-                requestDownload(url: url)
+                presentDownloadActions(for: url)
             } else if AdBlocker.isOn, isPopup(url) {
                 // Download buttons often open the file server in a new
                 // window: try it here, where only a file gets through.
@@ -540,12 +545,12 @@ extension BrowserModel: WKNavigationDelegate {
            disposition.lowercased().contains("attachment"),
            let url = response.url {
             decisionHandler(.cancel)
-            requestDownload(url: url)
+            presentDownloadActions(for: url)
             return
         }
         if !navigationResponse.canShowMIMEType, let url = response.url {
             decisionHandler(.cancel)
-            requestDownload(url: url)
+            presentDownloadActions(for: url)
             return
         }
         decisionHandler(.allow)
