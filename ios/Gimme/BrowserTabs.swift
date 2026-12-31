@@ -16,6 +16,10 @@ final class BrowserTabs: ObservableObject {
 
     var current: BrowserModel { tabs[currentIndex] }
 
+    func capturePreviews() {
+        for model in tabs { model.captureTabPreview() }
+    }
+
     init() { newTab() }
 
     func newTab(url: URL? = nil) {
@@ -75,48 +79,107 @@ struct TabsSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.gimmeAccent) private var accent
 
+    private let columns = [GridItem(.flexible(), spacing: 14), GridItem(.flexible(), spacing: 14)]
+
     var body: some View {
         NavigationStack {
-            List {
-                ForEach(tabs.tabs, id: \.tabID) { model in
-                    HStack(spacing: 12) {
+            ScrollView {
+                LazyVGrid(columns: columns, spacing: 14) {
+                    ForEach(tabs.tabs, id: \.tabID) { model in
+                        tabCard(model)
+                    }
+                    if tabs.tabs.count < BrowserTabs.limit {
                         Button {
-                            tabs.select(model)
+                            tabs.newTab()
                             dismiss()
                         } label: {
-                            HStack(spacing: 12) {
-                                Image(systemName: model === tabs.current ? "checkmark.circle.fill" : "globe")
-                                    .foregroundStyle(accent)
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(model.pageTitle.isEmpty ? "New tab" : model.pageTitle).lineLimit(1)
-                                    Text(model.currentURL?.host ?? "Start page")
-                                        .font(.caption).foregroundStyle(.secondary)
-                                }
-                                Spacer()
+                            VStack(spacing: 12) {
+                                Image(systemName: "plus")
+                                    .font(.system(size: 28, weight: .medium))
+                                Text("New tab").font(.subheadline.weight(.semibold))
                             }
-                            .contentShape(Rectangle())
+                            .foregroundStyle(accent)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 150)
+                            .background(accent.opacity(0.08), in: RoundedRectangle(cornerRadius: 20))
+                            .overlay(RoundedRectangle(cornerRadius: 20).stroke(accent.opacity(0.3), style: StrokeStyle(lineWidth: 1, dash: [6, 4])))
                         }
-                        .foregroundStyle(.primary)
-                        Button { tabs.close(model) } label: { Image(systemName: "xmark") }
-                            .accessibilityLabel("Close tab")
+                        .buttonStyle(.plain)
                     }
-                    .buttonStyle(.borderless)
                 }
+                .padding(16)
             }
-            .navigationTitle("Tabs")
+            .background(GimmeBackground())
+            .navigationTitle("Tabs · \(tabs.tabs.count)")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button("New tab", systemImage: "plus") {
-                        tabs.newTab()
-                        dismiss()
-                    }
-                    .disabled(tabs.tabs.count >= BrowserTabs.limit)
-                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Done") { dismiss() }
                 }
             }
+            .onAppear { tabs.capturePreviews() }
         }
+    }
+
+    private func tabCard(_ model: BrowserModel) -> some View {
+        Button {
+            tabs.select(model)
+            dismiss()
+        } label: {
+            VStack(alignment: .leading, spacing: 0) {
+                ZStack(alignment: .topTrailing) {
+                    Group {
+                        if let preview = model.tabPreview {
+                            Image(uiImage: preview)
+                                .resizable()
+                                .scaledToFill()
+                        } else {
+                            RoundedRectangle(cornerRadius: 0)
+                                .fill(Color.primary.opacity(0.06))
+                                .overlay {
+                                    Image(systemName: model.currentURL == nil ? "plus" : "globe")
+                                        .font(.system(size: 30, weight: .light))
+                                        .foregroundStyle(accent.opacity(0.7))
+                                }
+                        }
+                    }
+                    .frame(height: 112)
+                    .frame(maxWidth: .infinity)
+                    .clipped()
+                    Button {
+                        withAnimation(.snappy(duration: 0.22)) { tabs.close(model) }
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.caption.weight(.bold))
+                            .foregroundStyle(.primary)
+                            .frame(width: 27, height: 27)
+                            .background(.regularMaterial, in: Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .padding(8)
+                    .accessibilityLabel("Close tab")
+                }
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(model.pageTitle.isEmpty ? "New tab" : model.pageTitle)
+                        .font(.subheadline.weight(.semibold))
+                        .lineLimit(1)
+                        .foregroundStyle(.primary)
+                    Text(model.currentURL?.host ?? "Start page")
+                        .font(.caption)
+                        .lineLimit(1)
+                        .foregroundStyle(.secondary)
+                }
+                .padding(10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color.primary.opacity(0.035))
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 18))
+            .overlay {
+                RoundedRectangle(cornerRadius: 18)
+                    .stroke(model === tabs.current ? accent : Color.primary.opacity(0.09),
+                            lineWidth: model === tabs.current ? 2 : 1)
+            }
+        }
+        .buttonStyle(.plain)
     }
 }
