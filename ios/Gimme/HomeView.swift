@@ -77,13 +77,7 @@ struct HomeView: View {
                     column {
                         nowList
                         savedList
-                        if manager.records.isEmpty {
-                            Text("Nothing here yet.\nTap + to add a download.")
-                                .multilineTextAlignment(.center)
-                                .foregroundStyle(.secondary)
-                                .frame(maxWidth: .infinity)
-                                .padding(.top, 120)
-                        }
+                        if manager.records.isEmpty { emptyState }
                     }
                 }
             }
@@ -152,6 +146,53 @@ struct HomeView: View {
                 ForEach(saved) { savedRow($0).transition(rowTransition) }
             }
         }
+    }
+
+    /// Shown before the first download: shortcuts instead of blank space.
+    private var emptyState: some View {
+        VStack(spacing: 14) {
+            Image("GimmeLogo").resizable().scaledToFit()
+                .frame(width: 96, height: 96)
+                .clipShape(RoundedRectangle(cornerRadius: 22))
+                .padding(.top, 8)
+            Text("Ready when you are").font(.title2.weight(.bold))
+            Text("Copy a link, then pick how to start.")
+                .font(.subheadline).foregroundStyle(.secondary)
+                .padding(.bottom, 8)
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible())], spacing: 12) {
+                shortcut("doc.on.clipboard", "Paste link", "Download what you copied") {
+                    let copied = copiedWebLink()
+                    if copied.isEmpty { message = "Copy a link first, then tap again." }
+                    else { onSubmit(copied) }
+                }
+                shortcut("safari", "Browse", "Find files on the web") { onOpenTab(.browser) }
+                shortcut("globe", "Torrents", "Open a magnet or file") { onOpenTab(.torrent) }
+                shortcut("square.stack.fill", "Library", "See your files") { onOpenTab(.library) }
+            }
+            Label("\(Format.gigabytes(manager.freeSpace())) free on this iPhone", systemImage: "internaldrive")
+                .font(.footnote).foregroundStyle(.secondary)
+                .padding(.top, 10)
+        }
+        .frame(maxWidth: 500)
+        .frame(maxWidth: .infinity)
+    }
+
+    private func shortcut(_ icon: String, _ title: String, _ detail: String,
+                          _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 8) {
+                Image(systemName: icon).font(.title2).foregroundStyle(accent)
+                Text(title).font(.headline)
+                Text(detail).font(.caption).foregroundStyle(.secondary)
+                    .lineLimit(2, reservesSpace: true)
+                    .multilineTextAlignment(.leading)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(16)
+            .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 20))
+        }
+        .buttonStyle(PressStyle())
+        .foregroundStyle(.primary)
     }
 
     /// Runs after the add sheet is gone, so later dialogs can present.
