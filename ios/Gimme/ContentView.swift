@@ -370,6 +370,10 @@ struct ContentView: View {
               let components = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
             return
         }
+        if url.host == "clipboard" {
+            if let raw = UIPasteboard.general.string { handleInput(raw) }
+            return
+        }
         if let magnet = components.queryItems?.first(where: { $0.name == "magnet" })?.value {
             if torrents.addMagnet(magnet) {
                 selectedTab = .torrent

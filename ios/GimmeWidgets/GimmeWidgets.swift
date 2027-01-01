@@ -8,6 +8,7 @@ private let gimmePurple = Color(red: 0x7C / 255.0, green: 0x3A / 255.0, blue: 0x
 struct GimmeWidgets: WidgetBundle {
     var body: some Widget {
         GimmeLiveActivity()
+        GimmeDownloadWidget()
     }
 }
 
@@ -99,3 +100,30 @@ struct GimmeLiveActivity: Widget {
         return parts.joined(separator: " · ")
     }
 }
+
+
+struct GimmeDownloadWidget: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: "GimmeDownloadWidget", provider: GimmeWidgetProvider()) { _ in
+            VStack(spacing: 8) {
+                Image(systemName: "arrow.down.circle.fill").font(.largeTitle).foregroundStyle(gimmePurple)
+                Text("Download clipboard link").font(.headline).multilineTextAlignment(.center)
+                Text("Tap to grab the copied link").font(.caption).foregroundStyle(.secondary)
+            }
+            .padding()
+            .widgetURL(URL(string: "gimme://clipboard"))
+            .containerBackground(Color.black, for: .widget)
+        }
+        .configurationDisplayName("Gimme Download")
+        .description("Download the link on your clipboard.")
+        .supportedFamilies([.systemSmall, .systemMedium])
+    }
+}
+struct GimmeWidgetProvider: TimelineProvider {
+    func placeholder(in context: Context) -> SimpleEntry { SimpleEntry(date: Date()) }
+    func getSnapshot(in context: Context, completion: @escaping (SimpleEntry) -> Void) { completion(SimpleEntry(date: Date())) }
+    func getTimeline(in context: Context, completion: @escaping (Timeline<SimpleEntry>) -> Void) {
+        completion(Timeline(entries: [SimpleEntry(date: Date())], policy: .never))
+    }
+}
+struct SimpleEntry: TimelineEntry { let date: Date }

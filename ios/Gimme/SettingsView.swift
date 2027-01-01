@@ -56,6 +56,7 @@ struct SettingsView: View {
                     card("folder.fill", "Files", manager.downloadFolderDisplayName) { filesPage }
                     card("safari.fill", "Browser", "History and cookies") { browserPage }
                     card("wrench.and.screwdriver.fill", "Tools", "Links, ZIPs, Wi-Fi") { toolsPage }
+                    card("bolt.fill", "Power Tools", "Cloud, doctor, RSS, sync") { PowerToolsView() }
                     card("info.circle.fill", "About", versionText) { aboutPage }
                 }
                 .padding(16)
