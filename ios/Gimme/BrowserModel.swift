@@ -88,6 +88,7 @@ final class BrowserModel: NSObject, ObservableObject {
     /// A pop-up or forced redirect the ad blocker stopped.
     @Published var blockedURL: URL?
     @Published var downloadActionURL: URL?
+    @Published var downloadActionName: String?
     @Published var userAgentPreset = "iphone-safari"
     @Published var tabPreview: UIImage?
 
@@ -99,9 +100,17 @@ final class BrowserModel: NSObject, ObservableObject {
     /// A suspicious redirect we are letting run just far enough to see
     /// whether it is a file (download it) or a web page (block it).
     private var checkingRedirect = false
+    /// HTTP method of the main-frame navigation in flight, so a POST
+    /// download is never retried as a bare GET (which loses the body).
+    private var pendingMethod = "GET"
+    /// Native WKDownloads (blob/data/POST) kept alive until they finish.
+    private var nativeDownloads: [ObjectIdentifier: WKDownload] = [:]
+    private var nativeDestinations: [ObjectIdentifier: URL] = [:]
 
     /// Set by ContentView: starts the background download and switches tabs.
-    var downloadHandler: ((URL, [String: String]) -> Void)?
+    var downloadHandler: ((URL, [String: String], String?) -> Void)?
+    /// Set by ContentView: a native WKDownload finished on disk.
+    var completedDownloadHandler: ((URL, String) -> Void)?
     /// Set by ContentView: queues a magnet link in the Torrent tab.
     var magnetHandler: ((String) -> Void)?
 
@@ -384,19 +393,31 @@ final class BrowserModel: NSObject, ObservableObject {
 
     // MARK: - Downloading from the browser
 
-    func presentDownloadActions(for url: URL) {
-        DispatchQueue.main.async { self.downloadActionURL = url }
+    func presentDownloadActions(for url: URL, suggestedName: String? = nil) {
+        DispatchQueue.main.async {
+            self.downloadActionName = suggestedName
+            self.downloadActionURL = url
+        }
+    }
+
+    /// Download inside the web view itself: the only route that works for
+    /// blob:/data: links and POST-triggered files, and it keeps the site's
+    /// cookies because WebKit makes the request.
+    func startNativeDownload(request: URLRequest) {
+        webView.startDownload(using: request) { [weak self] download in
+            guard let self else { return }
+            download.delegate = self
+            self.nativeDownloads[ObjectIdentifier(download)] = download
+        }
     }
 
     /// Entry point for every browser-triggered download. Attaches the site's
     /// cookies, the current page as Referer, and the browser User-Agent so
     /// logged-in / hotlink-protected files still download in the background.
-    func requestDownload(url: URL) {
+    func requestDownload(url: URL, suggestedName: String? = nil) {
         let scheme = url.scheme?.lowercased() ?? ""
         if scheme == "blob" || scheme == "data" {
-            alertMessage = "This media is streamed inside the page (\(scheme): link), "
-                + "so iOS can't grab it as a background file download. "
-                + "DRM and blob streams (Netflix, Spotify, etc.) can't be downloaded this way."
+            startNativeDownload(request: URLRequest(url: url))
             return
         }
         guard scheme == "http" || scheme == "https" else {
@@ -415,7 +436,7 @@ final class BrowserModel: NSObject, ObservableObject {
                 headers["Cookie"] = cookieHeader
             }
             DispatchQueue.main.async {
-                self.downloadHandler?(url, headers)
+                self.downloadHandler?(url, headers, suggestedName)
             }
         }
     }
@@ -529,20 +550,37 @@ extension BrowserModel: WKNavigationDelegate {
             return
         }
         if navigationAction.shouldPerformDownload {
-            decisionHandler(.cancel)
-            presentDownloadActions(for: url)
+            // blob:/data:/POST files only exist inside this web view or
+            // need the request body: hand them to native WKDownload.
+            // Plain http(s) GET files keep the confirm sheet so they can
+            // run segmented in the background.
+            let method = navigationAction.request.httpMethod?.uppercased() ?? "GET"
+            if scheme == "blob" || scheme == "data" || method != "GET" {
+                decisionHandler(.download)
+            } else {
+                decisionHandler(.cancel)
+                presentDownloadActions(for: url)
+            }
             return
         }
         if navigationAction.targetFrame == nil {
             // target="_blank" / window.open: download files, load pages here.
             let ext = (url.lastPathComponent as NSString).pathExtension.lowercased()
             decisionHandler(.cancel)
-            if Self.downloadableExtensions.contains(ext) {
+            if scheme == "blob" || scheme == "data" {
+                startNativeDownload(request: navigationAction.request)
+            } else if Self.downloadableExtensions.contains(ext) {
                 presentDownloadActions(for: url)
             } else if AdBlocker.isOn, isPopup(url) {
                 // Download buttons often open the file server in a new
                 // window: try it here, where only a file gets through.
-                if !AdBlocker.isAdHost(url) { webView.load(navigationAction.request) }
+                if !AdBlocker.isAdHost(url) {
+                    checkingRedirect = true
+                    pendingMethod = navigationAction.request.httpMethod?.uppercased() ?? "GET"
+                    webView.load(navigationAction.request)
+                } else {
+                    blockedURL = url
+                }
             } else if let openInNewTab {
                 openInNewTab(url)
             } else {
@@ -551,6 +589,7 @@ extension BrowserModel: WKNavigationDelegate {
             return
         }
         if navigationAction.targetFrame?.isMainFrame == true {
+            pendingMethod = navigationAction.request.httpMethod?.uppercased() ?? "GET"
             let fromApp = appLoad
             appLoad = false
             // Redirect hops of one already being checked stay checked.
@@ -599,28 +638,38 @@ extension BrowserModel: WKNavigationDelegate {
         #if DEBUG
         print("[GimmeBrowser] NAV response main=\(navigationResponse.isForMainFrame) mime=\(response.mimeType ?? "nil") canShow=\(navigationResponse.canShowMIMEType) host=\(response.url?.host ?? "nil") status=\((response as? HTTPURLResponse)?.statusCode ?? -1)")
         #endif
+        let isAttachment = (response as? HTTPURLResponse)
+            .flatMap { $0.value(forHTTPHeaderField: "Content-Disposition") }?
+            .lowercased().contains("attachment") == true
+        let isFile = isAttachment || !navigationResponse.canShowMIMEType
         if checkingRedirect, navigationResponse.isForMainFrame, let url = response.url {
             checkingRedirect = false
-            decisionHandler(.cancel)
             let type = response.mimeType?.lowercased() ?? ""
-            if type == "text/html" || type == "application/xhtml+xml" {
+            if !isFile, type == "text/html" || type == "application/xhtml+xml" {
+                decisionHandler(.cancel)
                 blockedURL = url
+            } else if pendingMethod != "GET" {
+                decisionHandler(.download)
             } else {
-                presentDownloadActions(for: url)
+                decisionHandler(.cancel)
+                presentDownloadActions(
+                    for: url,
+                    suggestedName: DownloadManager.filename(from: response, fallbackURL: url))
             }
             return
         }
-        if let http = response as? HTTPURLResponse,
-           let disposition = http.value(forHTTPHeaderField: "Content-Disposition"),
-           disposition.lowercased().contains("attachment"),
-           let url = response.url {
-            decisionHandler(.cancel)
-            presentDownloadActions(for: url)
-            return
-        }
-        if !navigationResponse.canShowMIMEType, let url = response.url {
-            decisionHandler(.cancel)
-            presentDownloadActions(for: url)
+        if isFile, let url = response.url {
+            // POST-triggered files must stay in WebKit (body + cookies);
+            // GET files go to the background engine with the real
+            // Content-Disposition filename preserved.
+            if pendingMethod != "GET" || url.scheme == "blob" || url.scheme == "data" {
+                decisionHandler(.download)
+            } else {
+                decisionHandler(.cancel)
+                presentDownloadActions(
+                    for: url,
+                    suggestedName: DownloadManager.filename(from: response, fallbackURL: url))
+            }
             return
         }
         decisionHandler(.allow)
@@ -645,6 +694,59 @@ extension BrowserModel: WKNavigationDelegate {
         if ns.code == 102 || ns.code == NSURLErrorCancelled { return }
         alertMessage = error.localizedDescription
     }
+
+    func webView(_ webView: WKWebView,
+                 navigationAction: WKNavigationAction,
+                 didBecome download: WKDownload) {
+        download.delegate = self
+        nativeDownloads[ObjectIdentifier(download)] = download
+    }
+
+    func webView(_ webView: WKWebView,
+                 navigationResponse: WKNavigationResponse,
+                 didBecome download: WKDownload) {
+        download.delegate = self
+        nativeDownloads[ObjectIdentifier(download)] = download
+    }
+}
+
+// MARK: - WKDownloadDelegate
+
+extension BrowserModel: WKDownloadDelegate {
+    func download(_ download: WKDownload,
+                  decideDestinationUsing response: URLResponse,
+                  suggestedFilename: String,
+                  completionHandler: @escaping (URL?) -> Void) {
+        let folder = DownloadManager.downloadsURL
+        try? FileManager.default.createDirectory(
+            at: folder, withIntermediateDirectories: true)
+        var name = DownloadManager.sanitizeFilename(suggestedFilename)
+        if name.isEmpty {
+            name = DownloadManager.filename(from: response, fallbackURL: response.url)
+        }
+        name = DownloadManager.ensuringExtension(
+            name, mimeType: response.mimeType, url: response.url)
+        let unique = DownloadManager.dedupedFilename(name, in: folder)
+        let destination = folder.appendingPathComponent(unique)
+        nativeDestinations[ObjectIdentifier(download)] = destination
+        completionHandler(destination)
+    }
+
+    func downloadDidFinish(_ download: WKDownload) {
+        let key = ObjectIdentifier(download)
+        nativeDownloads[key] = nil
+        guard let destination = nativeDestinations.removeValue(forKey: key) else { return }
+        completedDownloadHandler?(destination, destination.lastPathComponent)
+    }
+
+    func download(_ download: WKDownload,
+                  didFailWithError error: Error,
+                  resumeData: Data?) {
+        let key = ObjectIdentifier(download)
+        nativeDownloads[key] = nil
+        nativeDestinations[key] = nil
+        alertMessage = "Download failed: \(error.localizedDescription)"
+    }
 }
 
 // MARK: - WKUIDelegate
@@ -654,10 +756,37 @@ extension BrowserModel: WKUIDelegate {
                  createWebViewWith configuration: WKWebViewConfiguration,
                  for navigationAction: WKNavigationAction,
                  windowFeatures: WKWindowFeatures) -> WKWebView? {
-        // New windows are handled in decidePolicyFor.
+        // window.open() lands here, NOT in decidePolicyFor. Returning nil
+        // without acting made download buttons on file hosts do nothing.
         #if DEBUG
         print("[GimmeBrowser] UI createWebView popup host=\(navigationAction.request.url?.host ?? "nil") type=\(navigationAction.navigationType.rawValue) targetFrameNil=\(navigationAction.targetFrame == nil)")
         #endif
+        guard let url = navigationAction.request.url else { return nil }
+        let scheme = url.scheme?.lowercased() ?? ""
+        let method = navigationAction.request.httpMethod?.uppercased() ?? "GET"
+        if scheme == "magnet" {
+            magnetHandler?(url.absoluteString)
+        } else if scheme == "blob" || scheme == "data" || method != "GET" {
+            startNativeDownload(request: navigationAction.request)
+        } else if scheme == "http" || scheme == "https" {
+            let ext = (url.lastPathComponent as NSString).pathExtension.lowercased()
+            if navigationAction.shouldPerformDownload
+                || Self.downloadableExtensions.contains(ext) {
+                presentDownloadActions(for: url)
+            } else if AdBlocker.isAdHost(url) {
+                blockedURL = url
+            } else if AdBlocker.isOn, isPopup(url) {
+                // Cross-site window: file servers get through, ad pages
+                // get stopped by the response check.
+                checkingRedirect = true
+                pendingMethod = method
+                webView.load(navigationAction.request)
+            } else if let openInNewTab {
+                openInNewTab(url)
+            } else {
+                webView.load(navigationAction.request)
+            }
+        }
         return nil
     }
 

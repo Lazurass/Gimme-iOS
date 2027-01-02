@@ -362,6 +362,31 @@ final class DownloadManager: NSObject, ObservableObject {
         return true
     }
 
+    /// A file the browser already downloaded natively (blob/data/POST):
+    /// record it as completed so it shows in Downloads and Library.
+    func registerCompletedFile(at fileURL: URL, filename: String) {
+        let size = (try? FileManager.default.attributesOfItem(
+            atPath: fileURL.path))?[.size] as? NSNumber
+        let record = DownloadRecord(
+            id: UUID(),
+            urlString: fileURL.absoluteString,
+            filename: filename,
+            state: .completed,
+            bytesDownloaded: size?.int64Value ?? 0,
+            totalBytes: size?.int64Value ?? 0,
+            createdAt: Date(),
+            completedAt: Date(),
+            errorMessage: nil,
+            localFilename: fileURL.lastPathComponent,
+            localPath: fileURL.path,
+            headers: [:]
+        )
+        records.insert(record, at: 0)
+        save()
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
+        updateBadge()
+    }
+
     private func checkStalls() {
         let now = Date()
         for record in records where record.state == .downloading {

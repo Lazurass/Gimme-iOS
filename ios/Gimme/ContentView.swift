@@ -87,7 +87,7 @@ struct ContentView: View {
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage("gimmeClipboardWatcher") private var clipboardWatcher = true
     @State private var clipboardLink: String?
-    @State private var browserFile: (url: URL, headers: [String: String])?
+    @State private var browserFile: (url: URL, headers: [String: String], name: String?)?
     @StateObject private var social = SocialCoordinator()
     @StateObject private var store = StoreManager()
     @State private var pendingDuplicate: (url: URL, headers: [String: String], name: String)?
@@ -190,12 +190,16 @@ struct ContentView: View {
             social.onPick = { option, result in
                 startSocialDownload(option, from: result)
             }
-            browserTabs.downloadHandler = { url, headers in
+            browserTabs.downloadHandler = { url, headers, name in
                 if SocialExtractor.isSocialPage(url) {
                     social.handle(url)
                 } else {
-                    browserFile = (url, headers)
+                    browserFile = (url, headers, name)
                 }
+            }
+            browserTabs.completedDownloadHandler = { fileURL, filename in
+                manager.registerCompletedFile(at: fileURL, filename: filename)
+                selectedTab = .downloads
             }
             browserTabs.magnetHandler = { magnet in
                 if torrents.addMagnet(magnet) {
@@ -213,7 +217,8 @@ struct ContentView: View {
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
                         pendingDuplicate = (file.url, file.headers, duplicate.filename)
                     }
-                } else if manager.addDownload(url: file.url, headers: file.headers) {
+                } else if manager.addDownload(url: file.url, headers: file.headers,
+                                              suggestedName: file.name) {
                     selectedTab = .downloads
                 }
             }

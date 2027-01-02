@@ -7,8 +7,11 @@ final class BrowserTabs: ObservableObject {
     @Published private(set) var tabs: [BrowserModel] = []
     @Published private(set) var currentIndex = 0
 
-    var downloadHandler: ((URL, [String: String]) -> Void)? {
+    var downloadHandler: ((URL, [String: String], String?) -> Void)? {
         didSet { tabs.forEach { $0.downloadHandler = downloadHandler } }
+    }
+    var completedDownloadHandler: ((URL, String) -> Void)? {
+        didSet { tabs.forEach { $0.completedDownloadHandler = completedDownloadHandler } }
     }
     var magnetHandler: ((String) -> Void)? {
         didSet { tabs.forEach { $0.magnetHandler = magnetHandler } }
@@ -47,6 +50,7 @@ final class BrowserTabs: ObservableObject {
     private func makeTab() -> BrowserModel {
         let model = BrowserModel()
         model.downloadHandler = downloadHandler
+        model.completedDownloadHandler = completedDownloadHandler
         model.magnetHandler = magnetHandler
         model.openInNewTab = { [weak self] in self?.newTab(url: $0) }
         return model

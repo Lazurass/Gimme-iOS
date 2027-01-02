@@ -24,7 +24,21 @@ enum AdBlocker {
 
     private static let builtIn = Set(hosts)
 
+    /// File hosts whose download buttons/APIs must never be blocked,
+    /// even if a public filter list names one of their subdomains.
+    private static let fileHosts: Set<String> = [
+        "gofile" + ".io", "mediafire" + ".com", "mega" + ".nz",
+        "pixeldrain" + ".com", "wetransfer" + ".com",
+        "buzzheavier" + ".com",
+    ]
+
+    static func isFileHost(_ url: URL) -> Bool {
+        guard let host = url.host?.lowercased() else { return false }
+        return fileHosts.contains { host == $0 || host.hasSuffix("." + $0) }
+    }
+
     static func isAdHost(_ url: URL) -> Bool {
+        if isFileHost(url) { return false }
         guard let host = url.host?.lowercased() else { return false }
         let labels = host.split(separator: ".")
         guard labels.count > 1 else { return false }
@@ -61,8 +75,19 @@ enum AdBlocker {
         return String(decoding: data, as: UTF8.self)
     }
 
+    /// ignore-previous-rules exceptions, appended last in each list so
+    /// file-host download APIs/buttons are never blocked.
+    private static var fileHostExceptions: [[String: Any]] {
+        fileHosts.map { host in
+            let escaped = host.replacingOccurrences(of: ".", with: "\\.")
+            return ["trigger": ["url-filter": "^https?://([^/:]+\\.)?\(escaped)[:/]"],
+                    "action": ["type": "ignore-previous-rules"]]
+        }
+    }
+
     private static var rules: String {
         var list = hosts.map(blockRule)
+        list += fileHostExceptions
         list.append(["trigger": ["url-filter": ".*"],
                      "action": ["type": "css-display-none",
                                 "selector": "ins.adsbygoogle, [id^='google_ads_'], [id^='div-gpt-ad'], .ad-banner, .adsbox, [class^='taboola'], .OUTBRAIN"]])
@@ -76,7 +101,7 @@ enum AdBlocker {
         "https://ublockorigin.github.io/uAssets/filters/filters.txt",
         "https://pgl.yoyo.org/adservers/serverlist.php?hostformat=nohtml&showintro=0&mimetype=plaintext",
     ]
-    private static let listID = "gimme-lists"
+    private static let listID = "gimme-lists-2"
     private static let webViews = NSHashTable<WKWebView>.weakObjects()
     private static var updating = false
 
@@ -91,10 +116,11 @@ enum AdBlocker {
     }()
 
     /// Fetches the lists again when the saved copy is over three days old.
-    private static func updateListsIfOld() {
+    private static func updateListsIfOld(force: Bool = false) {
         let attributes = try? FileManager.default.attributesOfItem(atPath: cacheURL.path)
         let saved = attributes?[.modificationDate] as? Date ?? .distantPast
-        guard !updating, Date().timeIntervalSince(saved) > 3 * 24 * 3600 else { return }
+        guard !updating,
+              force || Date().timeIntervalSince(saved) > 3 * 24 * 3600 else { return }
         updating = true
         Task.detached(priority: .utility) {
             var blocked: Set<String> = []
@@ -114,7 +140,8 @@ enum AdBlocker {
         // Offline or a broken download: keep what we had and try again later.
         guard found.count > 500 else { updating = false; return }
         WKContentRuleListStore.default().compileContentRuleList(
-            forIdentifier: listID, encodedContentRuleList: json(found.map(blockRule))
+            forIdentifier: listID,
+            encodedContentRuleList: json(found.map(blockRule) + fileHostExceptions)
         ) { list, _ in
             DispatchQueue.main.async {
                 updating = false
@@ -172,7 +199,7 @@ enum AdBlocker {
         guard isOn else { completion?(); return }
         updateListsIfOld()
         WKContentRuleListStore.default().compileContentRuleList(
-            forIdentifier: "gimme-adblock-5", encodedContentRuleList: rules
+            forIdentifier: "gimme-adblock-6", encodedContentRuleList: rules
         ) { list, _ in
             DispatchQueue.main.async {
                 if let list, isOn { controller.add(list) }
@@ -180,7 +207,13 @@ enum AdBlocker {
                     forIdentifier: listID
                 ) { extra, _ in
                     DispatchQueue.main.async {
-                        if let extra, isOn { controller.add(extra) }
+                        if let extra, isOn {
+                            controller.add(extra)
+                        } else if isOn {
+                            // No compiled list under this ID yet (first run
+                            // or rule format changed): fetch and compile.
+                            updateListsIfOld(force: true)
+                        }
                         completion?()
                     }
                 }

@@ -115,8 +115,10 @@ private struct BrowserTabView: View {
                         model.downloadActionURL = nil
                     }
                     Button("Download") {
+                        let name = model.downloadActionName
                         model.downloadActionURL = nil
-                        model.requestDownload(url: url)
+                        model.downloadActionName = nil
+                        model.requestDownload(url: url, suggestedName: name)
                     }
                 }
                 Button("Cancel", role: .cancel) { model.downloadActionURL = nil }
